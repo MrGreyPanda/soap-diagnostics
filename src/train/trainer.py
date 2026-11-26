@@ -58,6 +58,8 @@ def set_rng_state(state: dict[str, Any]) -> None:
 
 def select_device() -> torch.device:
     if torch.cuda.is_available():
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
         return torch.device("cuda")
     if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
         return torch.device("mps")
