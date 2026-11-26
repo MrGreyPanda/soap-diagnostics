@@ -20,7 +20,7 @@ jobs:
 
       - name: Install CPU PyTorch and project dependencies
         run: |
-          uv venv .venv --python 3.11
+          uv venv .venv --python 3.11 --clear
           uv pip install --python .venv/bin/python torch --index-url https://download.pytorch.org/whl/cpu
           uv pip install --python .venv/bin/python -e ".[dev]"
 
