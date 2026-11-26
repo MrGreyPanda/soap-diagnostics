@@ -8,7 +8,6 @@ import tempfile
 
 import numpy as np
 import torch
-from transformers import AutoTokenizer
 
 from src.posttrain.grpo_probe import (
     countdown_reward_func,
@@ -91,9 +90,16 @@ def test_sigterm_checkpoint_resume_exact_determinism() -> None:
         assert abs(res_full["last_val_loss"] - res_resumed["last_val_loss"]) < 1e-6
 
 
+class _OfflineCharTokenizer:
+    pad_token_id = 0
+
+    def encode(self, text: str, add_special_tokens: bool = False) -> list[int]:
+        return [1 + (ord(ch) % 250) for ch in text]
+
+
 def test_sft_probe_runs_cleanly() -> None:
     cfg = {
-        "vocab_size": 50304,
+        "vocab_size": 256,
         "hidden_size": 32,
         "intermediate_size": 64,
         "num_hidden_layers": 2,
@@ -103,7 +109,7 @@ def test_sft_probe_runs_cleanly() -> None:
         "tie_word_embeddings": True,
     }
     model = build_olmo2_model(cfg, dtype=torch.float32, device=torch.device("cpu"))
-    tok = AutoTokenizer.from_pretrained("gpt2")
-    x = torch.randint(0, 1000, (2, 16))
-    res = run_sft_probe(model, tok, [{"input_ids": x, "labels": x}], steps=3, batch_size=2, max_length=32)
+    tok = _OfflineCharTokenizer()
+    x = torch.randint(1, 250, (2, 16))
+    res = run_sft_probe(model, tok, [{"input_ids": x, "labels": x}], steps=3, batch_size=2, max_length=64)
     assert math.isfinite(res["final_task_loss"]) and math.isfinite(res["retention_delta_nats"])

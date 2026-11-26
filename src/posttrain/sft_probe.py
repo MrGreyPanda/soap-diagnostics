@@ -84,6 +84,9 @@ def run_sft_probe(
             inp_tensor[row_idx, : len(inp_row)] = torch.tensor(inp_row, dtype=torch.long, device=device)
             lbl_tensor[row_idx, : len(lbl_row)] = torch.tensor(lbl_row, dtype=torch.long, device=device)
 
+        if int((lbl_tensor[:, 1:] != -100).sum().item()) == 0:
+            continue
+
         optimizer.zero_grad(set_to_none=True)
         logits = model(input_ids=inp_tensor).logits
         shift_logits = logits[:, :-1, :].contiguous().float()

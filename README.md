@@ -1,8 +1,13 @@
 # soap-diagnostics
 
+[![CI](https://github.com/MrGreyPanda/soap-diagnostics/actions/workflows/ci.yml/badge.svg)](https://github.com/MrGreyPanda/soap-diagnostics/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 **Reading the Optimizer's Mind: What SOAP Eigenbases Reveal About Cross-Layer Error Propagation, Quantization, and Post-Training Stability**
 
 `soap-diagnostics` instruments Kronecker-factored second-order optimizers (**SOAP**) during LLM pre-training to extract scale-invariant curvature eigenbases $(L_l, R_l)$ across every hidden linear projection (`W_Q, W_K, W_V, W_O, W_gate, W_up, W_down`) on a unified `OLMo-2` (`Peri-RMSNorm` + `QK-Norm` + `RoPE` + `SwiGLU`) ladder (`124M` birth-to-convergence and `allenai/OLMo-2-0425-1B` `stage1-*` continuation).
+
+![Architecture Overview](docs/architecture_overview.png)
 
 ---
 
