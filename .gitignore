@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Artifacts & Heavy ML Data (never commit checkpoints/datasets)
+checkpoints/
+data/
+artifacts/
+wandb/
+logs/
+*.pt
+*.pth
+*.bin
+*.safetensors
+*.parquet
+*.npz
+*.npy
+
+# OS & Editors
+.DS_Store
+.vscode/
+.idea/
