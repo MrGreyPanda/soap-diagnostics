@@ -8,7 +8,7 @@
 
 ## Core Research Questions
 
-1. **Cross-Layer Information Flow (RQ1):** Does null-adjusted cross-layer curvature coupling $\tilde{C}^{\text{excess}}_{l \to l+1}$ between Layer $l$'s output eigenbasis ($L_l$, `axis="out"`) and Layer $l+1$'s input eigenbasis ($R_{l+1}$, `axis="in"`) reveal functional circuits and diagnose rank collapse earlier than loss curves or activation PCA?
+1. **Cross-Layer Information Flow (RQ1):** Does null-adjusted cross-layer curvature coupling (`C_excess`) between Layer $l$ output eigenbasis $L_l$ (`axis="out"`) and Layer $l+1$ input eigenbasis $R_{l+1}$ (`axis="in"`) reveal functional circuits and diagnose rank collapse earlier than loss curves or activation PCA?
 2. **Quantization Error Propagation (RQ2 — *Beyond Outliers*):** Does cross-layer curvature coupling (separating rotational Attention `QK`/`VO` paths from coordinate-privileged `SwiGLU` MLP paths) predict Attention-vs-MLP `INT4`/`FP8` PTQ degradation and super-additive pairwise interaction $\Delta_{\text{pair}}(l, l+1)$ in cross-entropy loss (nats) across optimizers (`AdamW`, `Shampoo`, `Muon`, `SOAP`) better than isolated single-layer Kurtosis or Max-to-Mean Ratio (MMR)?
 3. **Post-Training Stability & WSO vs. WSD in Zero-RL GRPO (RQ3–4, Gate 2 conditional):** Does Warmup-Stable-Only (`WSO` / `WSO + EMA`) retain an advantage over Warmup-Stable-Decay (`WSD`) under `Countdown` Zero-RL **GRPO** Reward–KL Pareto sweeps, and do pre-training spectral entropy / tail eigenvalues predict post-training KL stability?
 
@@ -16,10 +16,17 @@
 
 ## Key Methodological Safeguards
 
-* **Scale-Invariant Coupling ($\tilde{C}^{\text{excess}}$ & Analytical $z_{\text{Haar}}$):** Trace-normalized Frobenius overlap $C^{\text{Frob}}$ minus the exact Haar-random baseline $C^{\text{rand}} = \sqrt{\operatorname{PR}(L_A)\operatorname{PR}(R_B)} / d$, normalized by $\max(1 - C^{\text{rand}}, \varepsilon)$ with a `PR/d > 0.95` stability guard and exact analytical $O(d)$ Haar variance via centered Frobenius norms.
-* **`Olmo2` Interface Wiring:** Explicitly distinguishes post-norm residual un-scaling ($D_\gamma^{-1} L_A D_\gamma^{-1} \to R_B$ for RQ1) from pre-norm quantization sensitivity pullback ($L_A \to D_\gamma R_B D_\gamma$ for RQ2), handles `q_norm`/`k_norm` + `rotate_half` RoPE pairs + GQA head slicing, measures cross-head Frobenius energy in $R_O$, and compares against `Lag-k` ($k \in \{1,2,4,8\}$) residual controls.
-* **`fp32` Spectral Extraction & `(B, T)` Parity:** Keeps fast 1-step QR during training while extracting exact `fp32` spectra/eigenvectors only on logging steps, paired with a standalone `fp32` frozen Kronecker accumulator at strict training `(B, T)` parity for `AdamW`, `Muon`, and `Shampoo`.
-* **Nats-Based Pairwise PTQ & Rotation Control:** Computes $\Delta_{\text{pair}}(l, l+1)$ strictly in cross-entropy nats (avoiding $\exp(\mathcal{L})$ convexity bias) alongside an output-preserving per-head `V -> O` orthogonal rotation check.
+**Scale-Invariant Coupling:** Computes trace-normalized Frobenius overlap $C^{\text{Frob}}$ minus the exact Haar-random baseline, with a `PR/d > 0.95` stability guard and exact analytical $O(d)$ Haar $z$-score (`z_Haar`) via centered Frobenius norms:
+
+$$C^{\text{rand}}(A \to B) = \frac{\sqrt{\operatorname{PR}(L_A)\,\operatorname{PR}(R_B)}}{d}, \qquad \tilde{C}^{\text{excess}}(A \to B) = \frac{C^{\text{Frob}}(A \to B) - C^{\text{rand}}(A \to B)}{\max(1 - C^{\text{rand}}(A \to B),\; \varepsilon)}$$
+
+**`Olmo2` Interface Wiring:** Distinguishes post-norm residual un-scaling (RQ1) from pre-norm quantization sensitivity pullback (RQ2) across `Peri-RMSNorm` boundaries, handles `q_norm`/`k_norm` + `rotate_half` RoPE pairs + GQA head slicing, measures cross-head Frobenius energy in $R_O$, and compares against `Lag-k` ($k \in \{1, 2, 4, 8\}$) residual controls:
+
+$$\text{RQ1 (post-norm residual): } D_\gamma^{-1} L_A D_\gamma^{-1} \to R_B, \qquad \text{RQ2 (pre-norm pullback): } L_A \to D_\gamma R_B D_\gamma$$
+
+**`fp32` Spectral Extraction & `(B, T)` Parity:** Keeps fast 1-step QR during training while extracting exact `fp32` spectra/eigenvectors only on logging steps, paired with a standalone `fp32` frozen Kronecker accumulator at strict training `(B, T)` parity for `AdamW`, `Muon`, and `Shampoo`.
+
+**Nats-Based Pairwise PTQ & Rotation Control:** Computes $\Delta_{\text{pair}}(l, l+1)$ strictly in cross-entropy nats (avoiding $\exp(\mathcal{L})$ convexity bias) alongside an output-preserving per-head `V -> O` orthogonal rotation check.
 
 ---
 
@@ -69,7 +76,7 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 .venv/bin/pytest
 ```
 
-### Stage 0A Local End-to-End Dry Run (`$0`)
+### Stage 0A Local End-to-End Dry Run (Zero-Cost)
 
 ```bash
 # 1. Prepare deterministic disjoint token shards
@@ -98,7 +105,7 @@ mkdir -p artifacts/toy_run/wso/latest && cp artifacts/toy_run/wsd/latest/checkpo
 
 ## Verified Stage 0A Results
 
-* **Test Suite:** `13/13` tests passing (`pytest`), verifying bilinear/scalar/orthogonal/RMSNorm scale invariance (`< 1e-4`), Haar null calibration ($\sigma_{\text{Haar}}$), `fp32` eigenvector orthogonality ($\|Q^\top Q - I\|_F \le 9.25\times 10^{-6}$), `bfloat16` SOAP stability, `(B, T)` frozen Fisher parity, `V->O` PTQ rotation invariance, and exact `SIGTERM` checkpoint/RNG resume determinism.
+* **Test Suite:** `13/13` tests passing (`pytest`), verifying bilinear/scalar/orthogonal/RMSNorm scale invariance (`< 1e-4`), analytical Haar null calibration (`sigma_Haar`), `fp32` eigenvector orthogonality ($\|Q^\top Q - I\|_F \le 9.25\times 10^{-6}$), `bfloat16` SOAP stability, `(B, T)` frozen Fisher parity, `V->O` PTQ rotation invariance, and exact `SIGTERM` checkpoint/RNG resume determinism.
 * **End-to-End Pipeline:** Verified on a `16M` `Olmo2Config` dry run (`307,200` tokens, `WSD` vs. `WSO` branched at step 220) producing zero-NaN Parquet telemetry (`37` metrics), `bf16` weights + `fp32` top/bottom-64 spectra, `INT4` RTN/`GPTQ`/`FP8` PTQ + `V->O` rotation metrics, `SFT`/`Countdown` GRPO sweeps, and 5 publication vector PDFs + `.tex` table.
 
 ---
