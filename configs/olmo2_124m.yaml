@@ -1,0 +1,49 @@
+experiment_name: olmo2_124m_core
+seed: 42
+model:
+  model_type: olmo2
+  vocab_size: 50304
+  tie_word_embeddings: true
+  hidden_size: 768
+  intermediate_size: 2048
+  num_hidden_layers: 12
+  num_attention_heads: 12
+  num_key_value_heads: 12
+  max_position_embeddings: 1024
+  rms_norm_eps: 1.0e-6
+  rope_theta: 500000.0
+
+data:
+  dataset_name: nvidia/Nemotron-ClimbMix
+  seq_len: 1024
+  micro_batch_size: 16
+  grad_accum_steps: 4
+  target_tokens: 2500000000
+  eval_tokens: 2000000
+
+training:
+  optimizer: soap
+  lr: 6.0e-4
+  weight_decay: 0.1
+  betas: [0.95, 0.95]
+  shampoo_beta: 0.95
+  precondition_frequency: 10
+  max_precond_dim: 10000
+  warmup_steps: 500
+  branch_fraction: 0.80
+  ema_decay: 0.999
+  dtype: bfloat16
+  log_interval: 500
+  milestone_fractions: [0.05, 0.10, 0.25, 0.50, 0.75, 0.80, 1.00]
+  top_k_eigvecs: 64
+  bottom_k_eigvecs: 64
+  fisher_probe_batches: 128
+
+eval:
+  ptq_probe_tokens: 393216
+  gptq_calib_sequences: 128
+  sft_steps: 300
+  grpo_steps: 100
+  grpo_num_generations: 8
+  grpo_max_completion_length: 256
+  grpo_betas: [0.01, 0.04, 0.10]

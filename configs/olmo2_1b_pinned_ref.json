@@ -1,0 +1,55 @@
+{
+  "repo_id": "allenai/OLMo-2-0425-1B",
+  "pinned_stage1": {
+    "branch": "stage1-step1907359-tokens4001B",
+    "step": 1907359,
+    "tokens_B": 4001.0,
+    "target_commit": "9d3e43659f00c17e6da23cf32333afd1fc39fa1a"
+  },
+  "num_stage1_branches": 195,
+  "stage1_tail_branches": [
+    {
+      "branch": "stage1-step1870000-tokens3922B",
+      "step": 1870000,
+      "tokens_B": 3922.0,
+      "target_commit": "138b16acad3b6db5ec48450a33de5d341462c494"
+    },
+    {
+      "branch": "stage1-step1880000-tokens3943B",
+      "step": 1880000,
+      "tokens_B": 3943.0,
+      "target_commit": "c03b32e5e9b6640fd1c9103a608d5942a617a827"
+    },
+    {
+      "branch": "stage1-step1890000-tokens3964B",
+      "step": 1890000,
+      "tokens_B": 3964.0,
+      "target_commit": "833ec4ef9e2004d111945290fa209eeb4d522f8e"
+    },
+    {
+      "branch": "stage1-step1900000-tokens3985B",
+      "step": 1900000,
+      "tokens_B": 3985.0,
+      "target_commit": "ceabeb96d06d2e347f8ac48e72057bb17661e234"
+    },
+    {
+      "branch": "stage1-step1907359-tokens4001B",
+      "step": 1907359,
+      "tokens_B": 4001.0,
+      "target_commit": "9d3e43659f00c17e6da23cf32333afd1fc39fa1a"
+    }
+  ],
+  "model_config": {
+    "model_type": "olmo2",
+    "hidden_size": 2048,
+    "intermediate_size": 8192,
+    "num_hidden_layers": 16,
+    "num_attention_heads": 16,
+    "num_key_value_heads": 16,
+    "vocab_size": 100352,
+    "tie_word_embeddings": false,
+    "rms_norm_eps": 1e-06,
+    "rope_theta": 500000,
+    "max_position_embeddings": 4096
+  }
+}

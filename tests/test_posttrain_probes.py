@@ -1,0 +1,109 @@
+"""Unit tests for Countdown Zero-RL verifier, SFT probe, GRPO probe, and SIGTERM checkpoint determinism."""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+import tempfile
+
+import numpy as np
+import torch
+from transformers import AutoTokenizer
+
+from src.posttrain.grpo_probe import (
+    countdown_reward_func,
+    generate_countdown_dataset,
+    safe_eval_countdown_expr,
+    score_countdown_completion,
+)
+from src.posttrain.sft_probe import run_sft_probe
+from src.train.data import TokenShardStream, save_token_splits
+from src.train.trainer import build_olmo2_model, select_device, train_run
+
+
+def test_countdown_ast_and_graded_reward() -> None:
+    val, used = safe_eval_countdown_expr("(5 + 2) * 2")
+    assert val == 14.0 and used == [5, 2, 2]
+
+    # Exact match gives 1.0; multiset violation gives 0.1; valid arithmetic wrong value gives (0.25, 0.75)
+    assert score_countdown_completion(" (5 + 2) * 2 = 14", 14, [5, 2, 2]) == 1.0
+    assert score_countdown_completion(" 5 + 5 + 4", 14, [5, 2, 2]) == 0.1
+    partial = score_countdown_completion(" 5 + 2", 14, [5, 2, 2])
+    assert 0.25 < partial < 0.75
+
+    ds = generate_countdown_dataset(num_samples=8, num_operands=3, seed=42)
+    rewards = countdown_reward_func(
+        ["(5 + 2) * 2", "invalid text", "1 + 1", "999"],
+        [ds[0]["target"], ds[1]["target"], ds[2]["target"], ds[3]["target"]],
+        [ds[0]["nums"], ds[1]["nums"], ds[2]["nums"], ds[3]["nums"]],
+    )
+    assert len(rewards) == 4
+    assert torch.tensor(rewards).std().item() > 0.0
+
+
+def test_sigterm_checkpoint_resume_exact_determinism() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        rng = np.random.default_rng(123)
+        tokens = rng.integers(0, 128, size=2048, dtype=np.int32)
+        splits = save_token_splits(tokens, tmp_path / "data")
+
+        cfg = {
+            "seed": 7,
+            "model": {
+                "vocab_size": 128,
+                "hidden_size": 32,
+                "intermediate_size": 64,
+                "num_hidden_layers": 2,
+                "num_attention_heads": 4,
+                "num_key_value_heads": 2,
+                "max_position_embeddings": 32,
+                "tie_word_embeddings": True,
+            },
+            "data": {"seq_len": 16, "micro_batch_size": 2, "grad_accum_steps": 1},
+            "training": {
+                "optimizer": "soap",
+                "lr": 5e-4,
+                "weight_decay": 0.1,
+                "precondition_frequency": 3,
+                "warmup_steps": 2,
+                "total_steps": 8,
+                "branch_step": 6,
+                "dtype": "float32",
+                "log_interval": 4,
+                "milestone_steps": [4, 8],
+            },
+        }
+
+        eval_stream = TokenShardStream(splits["eval"], seq_len=16, batch_size=2)
+        eval_batches = eval_stream.iter_fixed_batches(2, device=select_device())
+
+        # Uninterrupted 8 steps
+        s1 = TokenShardStream(splits["train"], seq_len=16, batch_size=2)
+        res_full = train_run(cfg, s1, eval_batches, tmp_path / "run_full", schedule="wsd", resume=False)
+
+        # Split at step 4 and resume to step 8
+        s2 = TokenShardStream(splits["train"], seq_len=16, batch_size=2)
+        train_run(cfg, s2, eval_batches, tmp_path / "run_resumed", schedule="wsd", resume=False, stop_at_step=4)
+        s3 = TokenShardStream(splits["train"], seq_len=16, batch_size=2)
+        res_resumed = train_run(cfg, s3, eval_batches, tmp_path / "run_resumed", schedule="wsd", resume=True)
+
+        assert abs(res_full["last_val_loss"] - res_resumed["last_val_loss"]) < 1e-6
+
+
+def test_sft_probe_runs_cleanly() -> None:
+    cfg = {
+        "vocab_size": 50304,
+        "hidden_size": 32,
+        "intermediate_size": 64,
+        "num_hidden_layers": 2,
+        "num_attention_heads": 4,
+        "num_key_value_heads": 4,
+        "max_position_embeddings": 64,
+        "tie_word_embeddings": True,
+    }
+    model = build_olmo2_model(cfg, dtype=torch.float32, device=torch.device("cpu"))
+    tok = AutoTokenizer.from_pretrained("gpt2")
+    x = torch.randint(0, 1000, (2, 16))
+    res = run_sft_probe(model, tok, [{"input_ids": x, "labels": x}], steps=3, batch_size=2, max_length=32)
+    assert math.isfinite(res["final_task_loss"]) and math.isfinite(res["retention_delta_nats"])

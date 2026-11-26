@@ -1,0 +1,49 @@
+experiment_name: toy_10m_smoke
+seed: 42
+model:
+  model_type: olmo2
+  vocab_size: 50304
+  tie_word_embeddings: true
+  hidden_size: 256
+  intermediate_size: 688
+  num_hidden_layers: 4
+  num_attention_heads: 4
+  num_key_value_heads: 4
+  max_position_embeddings: 256
+  rms_norm_eps: 1.0e-6
+  rope_theta: 500000.0
+
+data:
+  dataset_name: roneneldan/TinyStories
+  seq_len: 256
+  micro_batch_size: 4
+  grad_accum_steps: 1
+  eval_batches: 8
+
+training:
+  optimizer: soap
+  lr: 6.0e-4
+  weight_decay: 0.1
+  betas: [0.95, 0.95]
+  shampoo_beta: 0.95
+  precondition_frequency: 10
+  max_precond_dim: 4096
+  warmup_steps: 20
+  total_steps: 300
+  branch_step: 220
+  ema_decay: 0.99
+  dtype: float32
+  log_interval: 25
+  milestone_steps: [30, 150, 220, 300]
+  top_k_eigvecs: 64
+  bottom_k_eigvecs: 64
+  fisher_probe_batches: 8
+
+eval:
+  ptq_probe_batches: 8
+  gptq_calib_batches: 8
+  sft_steps: 10
+  grpo_steps: 6
+  grpo_num_generations: 4
+  grpo_max_completion_length: 64
+  grpo_betas: [0.01, 0.05]
