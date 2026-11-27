@@ -218,6 +218,24 @@ def _save_milestone_spectra(
         torch.save(full_curv, milestone_dir / f"full_curvatures_step_{step}.pt")
 
 
+def _write_metrics_parquet(
+    parquet_path: Path,
+    log_rows: list[dict[str, Any]],
+    prev_table: pa.Table | None = None,
+) -> None:
+    """Atomically flush accumulated training metric rows (merging any resumed rows) to Parquet."""
+    if not log_rows:
+        return
+    all_keys = list(dict.fromkeys(k for row in log_rows for k in row.keys()))
+    norm_rows = [{k: row.get(k, None) for k in all_keys} for row in log_rows]
+    table = pa.Table.from_pylist(norm_rows)
+    if prev_table is not None:
+        table = pa.concat_tables([prev_table, table], promote_options="default")
+    tmp_path = parquet_path.with_suffix(".parquet.tmp")
+    pq.write_table(table, tmp_path)
+    tmp_path.replace(parquet_path)
+
+
 def train_run(
     cfg: dict[str, Any],
     train_stream,
@@ -277,6 +295,7 @@ def train_run(
     ema_decay = float(train_cfg.get("ema_decay", 0.999))
     fisher_batches_n = int(train_cfg.get("fisher_probe_batches", 8))
     skip_milestone_diagnostics = bool(train_cfg.get("skip_milestone_diagnostics", False))
+    ckpt_interval = int(train_cfg.get("ckpt_interval", 2000))
 
     start_step = 0
     tokens_seen = 0
@@ -306,6 +325,8 @@ def train_run(
     old_handler = signal.signal(signal.SIGTERM, _handle_sigterm)
 
     log_rows: list[dict[str, Any]] = []
+    parquet_path = out_path / f"metrics_{schedule}.parquet"
+    prev_parquet_table = pq.read_table(parquet_path) if (resume and parquet_path.exists()) else None
     logging_time_total = 0.0
     train_start_time = time.perf_counter()
 
@@ -396,6 +417,7 @@ def train_run(
                         row["mean_erank_mlp"] = float(sum(eranks_mlp) / len(eranks_mlp))
 
                 log_rows.append(row)
+                _write_metrics_parquet(parquet_path, log_rows, prev_table=prev_parquet_table)
                 if is_milestone and spectra:
                     _save_milestone_spectra(
                         out_path / "milestones",
@@ -417,7 +439,8 @@ def train_run(
                     ema_state=ema_state,
                 )
 
-            if sigterm_received or step == stop_at_step or (is_milestone and not skip_milestone_diagnostics):
+            is_periodic_ckpt = (ckpt_interval > 0 and step % ckpt_interval == 0)
+            if sigterm_received or step == stop_at_step or ((is_milestone or is_periodic_ckpt) and not skip_milestone_diagnostics):
                 save_checkpoint(
                     out_path / "latest",
                     model,
@@ -433,15 +456,7 @@ def train_run(
         signal.signal(signal.SIGTERM, old_handler)
 
     total_wall = max(time.perf_counter() - train_start_time, 1e-6)
-    if log_rows:
-        all_keys = list(dict.fromkeys(k for row in log_rows for k in row.keys()))
-        norm_rows = [{k: row.get(k, None) for k in all_keys} for row in log_rows]
-        table = pa.Table.from_pylist(norm_rows)
-        parquet_path = out_path / f"metrics_{schedule}.parquet"
-        if resume and parquet_path.exists():
-            prev = pq.read_table(parquet_path)
-            table = pa.concat_tables([prev, table], promote_options="default")
-        pq.write_table(table, parquet_path)
+    _write_metrics_parquet(parquet_path, log_rows, prev_table=prev_parquet_table)
 
     # Save final EMA checkpoint for WSO if available
     if ema_state is not None and not sigterm_received and (stop_at_step is None or stop_at_step >= total_steps):
