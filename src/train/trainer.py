@@ -254,6 +254,7 @@ def train_run(
     base_lr = float(train_cfg.get("lr", 6e-4))
     ema_decay = float(train_cfg.get("ema_decay", 0.999))
     fisher_batches_n = int(train_cfg.get("fisher_probe_batches", 8))
+    skip_milestone_diagnostics = bool(train_cfg.get("skip_milestone_diagnostics", False))
 
     start_step = 0
     tokens_seen = 0
@@ -317,14 +318,14 @@ def train_run(
                 val_loss = evaluate_cross_entropy_nats(model, eval_batches)
                 model.train()
 
-                if isinstance(optimizer, InstrumentedSOAP):
+                if not skip_milestone_diagnostics and isinstance(optimizer, InstrumentedSOAP):
                     curvatures = optimizer.extract_curvatures()
                     spectra = optimizer.extract_spectra_and_bases(
                         top_k=int(train_cfg.get("top_k_eigvecs", 64)),
                         bottom_k=int(train_cfg.get("bottom_k_eigvecs", 64)),
                         include_eigvecs=is_milestone,
                     )
-                elif is_milestone:
+                elif not skip_milestone_diagnostics and is_milestone:
                     probe_b = train_stream.iter_fixed_batches(fisher_batches_n, device=device, reset_cursor=True)
                     curvatures, spectra = accumulate_frozen_kronecker_factors(
                         model,
@@ -379,7 +380,7 @@ def train_run(
                     )
                 logging_time_total += time.perf_counter() - t_log0
 
-            if sigterm_received or is_milestone or step == stop_at_step:
+            if sigterm_received or step == stop_at_step or (is_milestone and not skip_milestone_diagnostics):
                 save_checkpoint(
                     out_path / "latest",
                     model,

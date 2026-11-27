@@ -19,16 +19,22 @@ def main() -> None:
     parser.add_argument("--out-dir", required=True)
     parser.add_argument("--schedule", choices=["wsd", "wso"], default="wsd")
     parser.add_argument("--optimizer", default=None)
+    parser.add_argument("--lr", type=float, default=None)
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--max-steps", type=int, default=None)
     parser.add_argument("--stop-at-step", type=int, default=None)
     parser.add_argument("--no-resume", action="store_true")
+    parser.add_argument("--skip-milestone-diagnostics", action="store_true")
     args = parser.parse_args()
 
     with open(args.config, "r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
     if args.optimizer is not None:
         cfg["training"]["optimizer"] = args.optimizer
+    if args.lr is not None:
+        cfg["training"]["lr"] = float(args.lr)
+    if args.skip_milestone_diagnostics:
+        cfg["training"]["skip_milestone_diagnostics"] = True
     if args.seed is not None:
         cfg["seed"] = args.seed
 
