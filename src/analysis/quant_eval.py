@@ -273,8 +273,9 @@ def run_ptq_evaluation(
     probe_batches: list[dict[str, torch.Tensor]],
     methods: tuple[str, ...] = ("int4_rtn", "int4_gptq", "fp8"),
     group_size: int = 128,
+    summary_only: bool = False,
 ) -> dict[str, Any]:
-    """Run full-model, blockwise (Attn vs. MLP), and pairwise Δ_pair(l, l+1) PTQ evaluation in nats."""
+    """Run full-model, blockwise (Attn vs. MLP), and optional pairwise Δ_pair(l, l+1) PTQ evaluation in nats."""
     num_layers = int(model.config.num_hidden_layers)
     base_loss_nats = evaluate_cross_entropy_nats(model, probe_batches)
     xtx, layer_baselines = collect_input_hessians_and_activation_stats(
@@ -305,35 +306,40 @@ def run_ptq_evaluation(
         mlp_loss = evaluate_cross_entropy_nats(model, probe_batches)
         _restore_module_group(model, orig)
 
-        # Subblock drops & pairwise Δ_pair(l, l+1) in nats
-        subblocks: list[tuple[str, list[str]]] = []
-        for l in range(num_layers):
-            subblocks.append((f"L{l}_attn", [f"model.layers.{l}.self_attn.{p}" for p in ("q_proj", "k_proj", "v_proj", "o_proj")]))
-            subblocks.append((f"L{l}_mlp", [f"model.layers.{l}.mlp.{p}" for p in ("gate_proj", "up_proj", "down_proj")]))
-
         single_deltas: dict[str, float] = {}
-        for bname, mods in subblocks:
-            o = _quantize_module_group(model, mods, method, xtx, group_size)
-            single_deltas[bname] = evaluate_cross_entropy_nats(model, probe_batches) - base_loss_nats
-            _restore_module_group(model, o)
-
         pairwise: list[dict[str, Any]] = []
-        for idx in range(len(subblocks) - 1):
-            b1, mods1 = subblocks[idx]
-            b2, mods2 = subblocks[idx + 1]
-            o = _quantize_module_group(model, mods1 + mods2, method, xtx, group_size)
-            joint_delta = evaluate_cross_entropy_nats(model, probe_batches) - base_loss_nats
-            _restore_module_group(model, o)
-            delta_pair = joint_delta - (single_deltas[b1] + single_deltas[b2])
-            pairwise.append(
-                {
-                    "pair": f"{b1}->{b2}",
-                    "delta_1_nats": single_deltas[b1],
-                    "delta_2_nats": single_deltas[b2],
-                    "joint_delta_nats": joint_delta,
-                    "delta_pair_nats": delta_pair,
-                }
-            )
+        if not summary_only:
+            # Subblock drops & pairwise Δ_pair(l, l+1) in nats
+            subblocks: list[tuple[str, list[str]]] = []
+            for l in range(num_layers):
+                subblocks.append(
+                    (f"L{l}_attn", [f"model.layers.{l}.self_attn.{p}" for p in ("q_proj", "k_proj", "v_proj", "o_proj")])
+                )
+                subblocks.append(
+                    (f"L{l}_mlp", [f"model.layers.{l}.mlp.{p}" for p in ("gate_proj", "up_proj", "down_proj")])
+                )
+
+            for bname, mods in subblocks:
+                o = _quantize_module_group(model, mods, method, xtx, group_size)
+                single_deltas[bname] = evaluate_cross_entropy_nats(model, probe_batches) - base_loss_nats
+                _restore_module_group(model, o)
+
+            for idx in range(len(subblocks) - 1):
+                b1, mods1 = subblocks[idx]
+                b2, mods2 = subblocks[idx + 1]
+                o = _quantize_module_group(model, mods1 + mods2, method, xtx, group_size)
+                joint_delta = evaluate_cross_entropy_nats(model, probe_batches) - base_loss_nats
+                _restore_module_group(model, o)
+                delta_pair = joint_delta - (single_deltas[b1] + single_deltas[b2])
+                pairwise.append(
+                    {
+                        "pair": f"{b1}->{b2}",
+                        "delta_1_nats": single_deltas[b1],
+                        "delta_2_nats": single_deltas[b2],
+                        "joint_delta_nats": joint_delta,
+                        "delta_pair_nats": delta_pair,
+                    }
+                )
 
         results["methods"][method] = {
             "full_delta_nats": full_loss - base_loss_nats,

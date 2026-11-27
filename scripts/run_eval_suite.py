@@ -25,6 +25,7 @@ def main() -> None:
     parser.add_argument("--out-json", required=True)
     parser.add_argument("--tokenizer", default="gpt2")
     parser.add_argument("--use-vllm", action="store_true")
+    parser.add_argument("--ptq-summary-only", action="store_true")
     args = parser.parse_args()
 
     with open(args.config, "r", encoding="utf-8") as f:
@@ -51,9 +52,9 @@ def main() -> None:
         int(cfg["data"].get("eval_batches", 8)), device=device
     )
 
-    ptq = run_ptq_evaluation(model, calib_batches, probe_batches)
+    ptq = run_ptq_evaluation(model, calib_batches, probe_batches, summary_only=args.ptq_summary_only)
     rot_model = apply_vo_orthogonal_rotation(model, seed=42)
-    ptq_vo_rotated = run_ptq_evaluation(rot_model, calib_batches, probe_batches, methods=("int4_rtn",))
+    ptq_vo_rotated = run_ptq_evaluation(rot_model, calib_batches, probe_batches, methods=("int4_rtn",), summary_only=True)
 
     tok = AutoTokenizer.from_pretrained(args.tokenizer)
     sft = run_sft_probe(

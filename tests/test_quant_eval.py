@@ -70,3 +70,18 @@ def test_delta_pair_computed_in_nats() -> None:
     pair_entry = res["methods"]["int4_rtn"]["pairwise_nats"][0]
     expected_dp = pair_entry["joint_delta_nats"] - (pair_entry["delta_1_nats"] + pair_entry["delta_2_nats"])
     assert abs(pair_entry["delta_pair_nats"] - expected_dp) < 1e-9
+
+
+def test_summary_only_skips_subblocks_and_matches_summary() -> None:
+    torch.manual_seed(31)
+    model = _make_tiny_olmo2()
+    x = torch.randint(0, 128, (2, 16))
+    batches = [{"input_ids": x, "labels": x}]
+    full_res = run_ptq_evaluation(model, batches, batches, methods=("int4_rtn", "fp8"), group_size=16)
+    fast_res = run_ptq_evaluation(model, batches, batches, methods=("int4_rtn", "fp8"), group_size=16, summary_only=True)
+    assert abs(full_res["base_loss_nats"] - fast_res["base_loss_nats"]) < 1e-9
+    for method in ("int4_rtn", "fp8"):
+        for key in ("full_delta_nats", "attn_delta_nats", "mlp_delta_nats"):
+            assert abs(full_res["methods"][method][key] - fast_res["methods"][method][key]) < 1e-9
+        assert fast_res["methods"][method]["single_subblock_deltas_nats"] == {}
+        assert fast_res["methods"][method]["pairwise_nats"] == []
