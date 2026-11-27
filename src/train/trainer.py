@@ -245,12 +245,34 @@ def train_run(
     )
     optimizer = build_optimizer(model, train_cfg)
 
-    total_steps = int(max_steps_override or train_cfg.get("total_steps", 300))
-    branch_step = int(train_cfg.get("branch_step", int(total_steps * float(train_cfg.get("branch_fraction", 0.80)))))
-    warmup_steps = int(train_cfg.get("warmup_steps", 20))
-    log_interval = int(train_cfg.get("log_interval", 25))
-    milestone_steps = set(int(s) for s in train_cfg.get("milestone_steps", [branch_step, total_steps]))
     grad_accum = int(data_cfg.get("grad_accum_steps", 1))
+    tokens_per_step = max(int(data_cfg["micro_batch_size"]) * int(data_cfg["seq_len"]) * grad_accum, 1)
+    if max_steps_override is not None:
+        total_steps = int(max_steps_override)
+    elif "total_steps" in train_cfg:
+        total_steps = int(train_cfg["total_steps"])
+    elif "target_tokens" in data_cfg:
+        total_steps = math.ceil(int(data_cfg["target_tokens"]) / float(tokens_per_step))
+    else:
+        total_steps = 300
+
+    branch_step = int(train_cfg.get("branch_step", int(total_steps * float(train_cfg.get("branch_fraction", 0.80)))))
+    if "warmup_steps" in train_cfg:
+        warmup_steps = int(train_cfg["warmup_steps"])
+    elif "resume_warmup_tokens" in data_cfg:
+        warmup_steps = math.ceil(int(data_cfg["resume_warmup_tokens"]) / float(tokens_per_step))
+    else:
+        warmup_steps = 20
+    log_interval = int(train_cfg.get("log_interval", 25))
+    if "milestone_steps" in train_cfg:
+        milestone_steps = set(int(s) for s in train_cfg["milestone_steps"])
+    elif "milestone_fractions" in train_cfg:
+        milestone_steps = {
+            max(1, min(total_steps, int(round(float(frac) * total_steps))))
+            for frac in train_cfg["milestone_fractions"]
+        } | {branch_step, total_steps}
+    else:
+        milestone_steps = {branch_step, total_steps}
     base_lr = float(train_cfg.get("lr", 6e-4))
     ema_decay = float(train_cfg.get("ema_decay", 0.999))
     fisher_batches_n = int(train_cfg.get("fisher_probe_batches", 8))
@@ -258,9 +280,7 @@ def train_run(
 
     start_step = 0
     tokens_seen = 0
-    ema_state: dict[str, torch.Tensor] | None = (
-        {k: v.detach().clone() for k, v in model.state_dict().items()} if schedule.lower() == "wso" else None
-    )
+    loaded_ema_state: dict[str, torch.Tensor] | None = None
 
     ckpt_file = out_path / "latest" / "checkpoint.pt"
     if resume and ckpt_file.exists():
@@ -268,8 +288,14 @@ def train_run(
         start_step = int(loaded["step"])
         tokens_seen = int(loaded["tokens_seen"])
         train_stream.cursor = int(loaded["data_cursor"])
-        if loaded.get("ema_state") is not None:
-            ema_state = loaded["ema_state"]
+        loaded_ema_state = loaded.get("ema_state")
+
+    ema_state: dict[str, torch.Tensor] | None = None
+    if schedule.lower() == "wso":
+        if loaded_ema_state is not None:
+            ema_state = loaded_ema_state
+        else:
+            ema_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
 
     sigterm_received = False
 
@@ -380,6 +406,17 @@ def train_run(
                     )
                 logging_time_total += time.perf_counter() - t_log0
 
+            if step == branch_step and not skip_milestone_diagnostics:
+                save_checkpoint(
+                    out_path / "branch",
+                    model,
+                    optimizer,
+                    step=step,
+                    tokens_seen=tokens_seen,
+                    data_cursor=train_stream.cursor,
+                    ema_state=ema_state,
+                )
+
             if sigterm_received or step == stop_at_step or (is_milestone and not skip_milestone_diagnostics):
                 save_checkpoint(
                     out_path / "latest",
@@ -410,6 +447,7 @@ def train_run(
     if ema_state is not None and not sigterm_received and (stop_at_step is None or stop_at_step >= total_steps):
         ema_model = copy.deepcopy(model)
         ema_model.load_state_dict(ema_state)
+        (out_path / "milestones").mkdir(parents=True, exist_ok=True)
         torch.save(
             {k: v.detach().to(dtype=torch.bfloat16).cpu() for k, v in ema_model.state_dict().items()},
             out_path / "milestones" / "model_wso_ema_final.pt",

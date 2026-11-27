@@ -226,6 +226,7 @@ def build_optimizer(model: nn.Module, train_cfg: dict[str, Any]):
     lr = float(train_cfg.get("lr", 6e-4))
     wd = float(train_cfg.get("weight_decay", 0.1))
     betas = tuple(float(b) for b in train_cfg.get("betas", [0.95, 0.95]))
+    adamw_betas = tuple(float(b) for b in train_cfg.get("adamw_betas", [0.9, 0.95]))
     eps = float(train_cfg.get("eps", 1e-8))
     max_precond_dim = int(train_cfg.get("max_precond_dim", 10000))
 
@@ -252,7 +253,7 @@ def build_optimizer(model: nn.Module, train_cfg: dict[str, Any]):
             {"params": adamw_no_decay, "weight_decay": 0.0},
         ]
         groups = [g for g in groups if g["params"]]
-        return HybridBaselineOptimizer(torch.optim.AdamW(groups, lr=lr, betas=betas, eps=eps))
+        return HybridBaselineOptimizer(torch.optim.AdamW(groups, lr=lr, betas=adamw_betas, eps=eps))
 
     aux_groups = []
     if adamw_decay:
@@ -260,7 +261,7 @@ def build_optimizer(model: nn.Module, train_cfg: dict[str, Any]):
     if adamw_no_decay:
         aux_groups.append({"params": adamw_no_decay, "weight_decay": 0.0})
     aux_lr = float(train_cfg.get("aux_lr", lr))
-    adamw_aux = torch.optim.AdamW(aux_groups, lr=aux_lr, betas=betas, eps=eps) if aux_groups else None
+    adamw_aux = torch.optim.AdamW(aux_groups, lr=aux_lr, betas=adamw_betas, eps=eps) if aux_groups else None
 
     if name == "muon":
         muon = Muon(
@@ -276,8 +277,8 @@ def build_optimizer(model: nn.Module, train_cfg: dict[str, Any]):
         shampoo = Shampoo(
             hidden_2d,
             lr=lr,
-            beta1=betas[0],
-            beta2=float(train_cfg.get("shampoo_beta", betas[1])),
+            beta1=adamw_betas[0],
+            beta2=float(train_cfg.get("shampoo_beta", adamw_betas[1])),
             eps=float(train_cfg.get("shampoo_eps", 1e-6)),
             weight_decay=wd,
             precondition_frequency=int(train_cfg.get("precondition_frequency", 10)),

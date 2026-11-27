@@ -164,3 +164,16 @@ def test_baseline_optimizers_step() -> None:
             loss.backward()
             opt.step()
             assert torch.isfinite(loss)
+
+
+def test_adamw_uses_canonical_betas_while_soap_keeps_soap_betas() -> None:
+    model = make_tiny_olmo2()
+    soap_opt = build_optimizer(model, {"optimizer": "soap", "betas": [0.95, 0.95], "adamw_betas": [0.9, 0.95]})
+    assert soap_opt.soap.param_groups[0]["betas"] == (0.95, 0.95)
+    assert soap_opt.adamw.param_groups[0]["betas"] == (0.95, 0.95)
+
+    adamw_opt = build_optimizer(model, {"optimizer": "adamw", "betas": [0.95, 0.95]})
+    assert adamw_opt.primary.param_groups[0]["betas"] == (0.9, 0.95)
+
+    muon_opt = build_optimizer(model, {"optimizer": "muon", "betas": [0.95, 0.95], "adamw_betas": [0.9, 0.95]})
+    assert muon_opt.adamw_aux.param_groups[0]["betas"] == (0.9, 0.95)

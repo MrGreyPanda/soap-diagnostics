@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
+import shutil
 
 import yaml
 
@@ -23,6 +25,7 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--max-steps", type=int, default=None)
     parser.add_argument("--stop-at-step", type=int, default=None)
+    parser.add_argument("--branch-from", default=None)
     parser.add_argument("--no-resume", action="store_true")
     parser.add_argument("--skip-milestone-diagnostics", action="store_true")
     args = parser.parse_args()
@@ -38,13 +41,37 @@ def main() -> None:
     if args.seed is not None:
         cfg["seed"] = args.seed
 
+    out_path = Path(args.out_dir)
+    if args.branch_from is not None and not (out_path / "latest" / "checkpoint.pt").exists():
+        src_dir = Path(args.branch_from)
+        src_ckpt = src_dir / "branch" / "checkpoint.pt"
+        if not src_ckpt.exists():
+            src_ckpt = src_dir / "latest" / "checkpoint.pt"
+        if not src_ckpt.exists():
+            raise FileNotFoundError(f"Branch checkpoint not found under {src_dir}")
+        (out_path / "latest").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src_ckpt, out_path / "latest" / "checkpoint.pt")
+        if (src_dir / "milestones").exists() and not (out_path / "milestones").exists():
+            shutil.copytree(src_dir / "milestones", out_path / "milestones")
+        src_parquet = src_dir / "metrics_wsd.parquet"
+        dst_parquet = out_path / f"metrics_{args.schedule}.parquet"
+        if src_parquet.exists() and not dst_parquet.exists():
+            shutil.copy2(src_parquet, dst_parquet)
+
     device = select_device()
     b = int(cfg["data"]["micro_batch_size"])
     t = int(cfg["data"]["seq_len"])
     data_dir = Path(args.data_dir)
     train_stream = TokenShardStream(data_dir / "train.npy", seq_len=t, batch_size=b)
     eval_stream = TokenShardStream(data_dir / "eval.npy", seq_len=t, batch_size=b)
-    eval_batches = eval_stream.iter_fixed_batches(int(cfg["data"].get("eval_batches", 8)), device=device)
+    if "eval_batches" in cfg["data"]:
+        eval_batches_n = int(cfg["data"]["eval_batches"])
+    elif "eval_tokens" in cfg["data"]:
+        eval_batches_n = math.ceil(int(cfg["data"]["eval_tokens"]) / float(max(b * t, 1)))
+    else:
+        eval_batches_n = 8
+    eval_batches_n = max(1, min(eval_batches_n, max(eval_stream.num_sequences // b, 1)))
+    eval_batches = eval_stream.iter_fixed_batches(eval_batches_n, device=device)
 
     summary = train_run(
         cfg=cfg,

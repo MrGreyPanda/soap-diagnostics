@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
 
 import torch
@@ -42,15 +43,37 @@ def main() -> None:
     data_dir = Path(args.data_dir)
     eval_cfg = cfg["eval"]
 
-    calib_batches = TokenShardStream(data_dir / "calib.npy", seq_len=t, batch_size=b).iter_fixed_batches(
-        int(eval_cfg.get("gptq_calib_batches", 8)), device=device
-    )
-    probe_batches = TokenShardStream(data_dir / "ptq_probe.npy", seq_len=t, batch_size=b).iter_fixed_batches(
-        int(eval_cfg.get("ptq_probe_batches", 8)), device=device
-    )
-    eval_batches = TokenShardStream(data_dir / "eval.npy", seq_len=t, batch_size=b).iter_fixed_batches(
-        int(cfg["data"].get("eval_batches", 8)), device=device
-    )
+    calib_stream = TokenShardStream(data_dir / "calib.npy", seq_len=t, batch_size=b)
+    probe_stream = TokenShardStream(data_dir / "ptq_probe.npy", seq_len=t, batch_size=b)
+    eval_stream = TokenShardStream(data_dir / "eval.npy", seq_len=t, batch_size=b)
+
+    if "gptq_calib_batches" in eval_cfg:
+        calib_n = int(eval_cfg["gptq_calib_batches"])
+    elif "gptq_calib_sequences" in eval_cfg:
+        calib_n = math.ceil(int(eval_cfg["gptq_calib_sequences"]) / float(max(b, 1)))
+    else:
+        calib_n = 8
+    calib_n = max(1, min(calib_n, max(calib_stream.num_sequences // b, 1)))
+
+    if "ptq_probe_batches" in eval_cfg:
+        probe_n = int(eval_cfg["ptq_probe_batches"])
+    elif "ptq_probe_tokens" in eval_cfg:
+        probe_n = math.ceil(int(eval_cfg["ptq_probe_tokens"]) / float(max(b * t, 1)))
+    else:
+        probe_n = 8
+    probe_n = max(1, min(probe_n, max(probe_stream.num_sequences // b, 1)))
+
+    if "eval_batches" in cfg["data"]:
+        eval_n = int(cfg["data"]["eval_batches"])
+    elif "eval_tokens" in cfg["data"]:
+        eval_n = math.ceil(int(cfg["data"]["eval_tokens"]) / float(max(b * t, 1)))
+    else:
+        eval_n = 8
+    eval_n = max(1, min(eval_n, max(eval_stream.num_sequences // b, 1)))
+
+    calib_batches = calib_stream.iter_fixed_batches(calib_n, device=device)
+    probe_batches = probe_stream.iter_fixed_batches(probe_n, device=device)
+    eval_batches = eval_stream.iter_fixed_batches(eval_n, device=device)
 
     ptq = run_ptq_evaluation(model, calib_batches, probe_batches, summary_only=args.ptq_summary_only)
     rot_model = apply_vo_orthogonal_rotation(model, seed=42)
@@ -65,14 +88,16 @@ def main() -> None:
     )
 
     num_operands = 4 if int(cfg["model"]["hidden_size"]) >= 1536 else 3
+    grpo_steps = int(eval_cfg.get("grpo_steps", 6))
+    grpo_samples = int(eval_cfg.get("grpo_num_samples", 64 if grpo_steps >= 50 else 16))
     grpo = run_grpo_beta_sweep(
         model,
         tok,
         output_dir=str(Path(args.out_json).parent / "grpo_tmp"),
         betas=tuple(float(x) for x in eval_cfg.get("grpo_betas", [0.01, 0.05])),
-        num_samples=16,
+        num_samples=grpo_samples,
         num_operands=num_operands,
-        max_steps=int(eval_cfg.get("grpo_steps", 6)),
+        max_steps=grpo_steps,
         num_generations=int(eval_cfg.get("grpo_num_generations", 4)),
         max_completion_length=int(eval_cfg.get("grpo_max_completion_length", 64)),
         use_vllm=args.use_vllm,
