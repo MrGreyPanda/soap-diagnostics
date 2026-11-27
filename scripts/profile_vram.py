@@ -19,7 +19,12 @@ def profile_config(cfg_path: str, steps: int = 12, log_step: int = 10) -> dict[s
 
     device = select_device()
     dtype = parse_dtype(str(cfg["training"].get("dtype", "bfloat16")), device)
-    model = build_olmo2_model(cfg["model"], dtype=dtype, device=device)
+    model = build_olmo2_model(
+        cfg["model"],
+        dtype=dtype,
+        device=device,
+        gradient_checkpointing=bool(cfg["training"].get("gradient_checkpointing", False)),
+    )
     opt = build_optimizer(model, cfg["training"])
 
     b = int(cfg["data"]["micro_batch_size"])

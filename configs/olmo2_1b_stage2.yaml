@@ -19,8 +19,8 @@ model:
 data:
   dataset_name: allenai/olmo-mix-1124
   seq_len: 2048
-  micro_batch_size: 8
-  grad_accum_steps: 8
+  micro_batch_size: 4
+  grad_accum_steps: 16
   target_tokens: 1350000000
   resume_warmup_tokens: 35000000
   burn_in_tokens: 250000000
@@ -28,6 +28,7 @@ data:
 
 training:
   optimizer: soap
+  gradient_checkpointing: true
   lr: 2.0e-4
   weight_decay: 0.1
   betas: [0.95, 0.95]

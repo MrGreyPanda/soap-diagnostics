@@ -77,28 +77,37 @@ def parse_dtype(dtype_str: str, device: torch.device) -> torch.dtype:
     return torch.float32
 
 
-def build_olmo2_model(model_cfg: dict[str, Any], dtype: torch.dtype, device: torch.device) -> Olmo2ForCausalLM:
+def build_olmo2_model(
+    model_cfg: dict[str, Any],
+    dtype: torch.dtype,
+    device: torch.device,
+    gradient_checkpointing: bool = False,
+) -> Olmo2ForCausalLM:
     if "pretrained_repo_id" in model_cfg:
         model = Olmo2ForCausalLM.from_pretrained(
             model_cfg["pretrained_repo_id"],
             revision=model_cfg.get("pinned_revision", "main"),
             torch_dtype=dtype,
+        ).to(device)
+    else:
+        cfg = Olmo2Config(
+            vocab_size=int(model_cfg["vocab_size"]),
+            hidden_size=int(model_cfg["hidden_size"]),
+            intermediate_size=int(model_cfg["intermediate_size"]),
+            num_hidden_layers=int(model_cfg["num_hidden_layers"]),
+            num_attention_heads=int(model_cfg["num_attention_heads"]),
+            num_key_value_heads=int(model_cfg.get("num_key_value_heads", model_cfg["num_attention_heads"])),
+            max_position_embeddings=int(model_cfg.get("max_position_embeddings", 1024)),
+            rms_norm_eps=float(model_cfg.get("rms_norm_eps", 1e-6)),
+            rope_theta=float(model_cfg.get("rope_theta", 500000.0)),
+            tie_word_embeddings=bool(model_cfg.get("tie_word_embeddings", True)),
         )
-        return model.to(device)
+        model = Olmo2ForCausalLM(cfg).to(device=device, dtype=dtype)
 
-    cfg = Olmo2Config(
-        vocab_size=int(model_cfg["vocab_size"]),
-        hidden_size=int(model_cfg["hidden_size"]),
-        intermediate_size=int(model_cfg["intermediate_size"]),
-        num_hidden_layers=int(model_cfg["num_hidden_layers"]),
-        num_attention_heads=int(model_cfg["num_attention_heads"]),
-        num_key_value_heads=int(model_cfg.get("num_key_value_heads", model_cfg["num_attention_heads"])),
-        max_position_embeddings=int(model_cfg.get("max_position_embeddings", 1024)),
-        rms_norm_eps=float(model_cfg.get("rms_norm_eps", 1e-6)),
-        rope_theta=float(model_cfg.get("rope_theta", 500000.0)),
-        tie_word_embeddings=bool(model_cfg.get("tie_word_embeddings", True)),
-    )
-    return Olmo2ForCausalLM(cfg).to(device=device, dtype=dtype)
+    if gradient_checkpointing:
+        model.config.use_cache = False
+        model.gradient_checkpointing_enable()
+    return model
 
 
 def compute_lr(
@@ -228,7 +237,12 @@ def train_run(
     dtype = parse_dtype(str(train_cfg.get("dtype", "float32")), device)
 
     set_all_seeds(int(cfg.get("seed", 42)))
-    model = build_olmo2_model(cfg["model"], dtype=dtype, device=device)
+    model = build_olmo2_model(
+        cfg["model"],
+        dtype=dtype,
+        device=device,
+        gradient_checkpointing=bool(train_cfg.get("gradient_checkpointing", False)),
+    )
     optimizer = build_optimizer(model, train_cfg)
 
     total_steps = int(max_steps_override or train_cfg.get("total_steps", 300))
@@ -382,7 +396,9 @@ def train_run(
 
     total_wall = max(time.perf_counter() - train_start_time, 1e-6)
     if log_rows:
-        table = pa.Table.from_pylist(log_rows)
+        all_keys = list(dict.fromkeys(k for row in log_rows for k in row.keys()))
+        norm_rows = [{k: row.get(k, None) for k in all_keys} for row in log_rows]
+        table = pa.Table.from_pylist(norm_rows)
         parquet_path = out_path / f"metrics_{schedule}.parquet"
         if resume and parquet_path.exists():
             prev = pq.read_table(parquet_path)
