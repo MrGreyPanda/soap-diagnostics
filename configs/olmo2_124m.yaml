@@ -16,8 +16,8 @@ model:
 data:
   dataset_name: nvidia/Nemotron-ClimbMix
   seq_len: 1024
-  micro_batch_size: 16
-  grad_accum_steps: 4
+  micro_batch_size: 64
+  grad_accum_steps: 1
   target_tokens: 2500000000
   eval_tokens: 2000000
 
@@ -34,11 +34,13 @@ training:
   branch_fraction: 0.80
   ema_decay: 0.999
   dtype: bfloat16
+  compile: true
   log_interval: 500
+  ckpt_interval: 5000
   milestone_fractions: [0.05, 0.10, 0.25, 0.50, 0.75, 0.80, 1.00]
   top_k_eigvecs: 64
   bottom_k_eigvecs: 64
-  fisher_probe_batches: 128
+  fisher_probe_batches: 32
 
 eval:
   ptq_probe_tokens: 393216

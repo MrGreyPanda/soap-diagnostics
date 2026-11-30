@@ -28,6 +28,9 @@ def main() -> None:
     parser.add_argument("--branch-from", default=None)
     parser.add_argument("--no-resume", action="store_true")
     parser.add_argument("--skip-milestone-diagnostics", action="store_true")
+    parser.add_argument("--compile", action="store_true")
+    parser.add_argument("--micro-batch-size", type=int, default=None)
+    parser.add_argument("--grad-accum-steps", type=int, default=None)
     args = parser.parse_args()
 
     with open(args.config, "r", encoding="utf-8") as f:
@@ -38,6 +41,12 @@ def main() -> None:
         cfg["training"]["lr"] = float(args.lr)
     if args.skip_milestone_diagnostics:
         cfg["training"]["skip_milestone_diagnostics"] = True
+    if args.compile:
+        cfg["training"]["compile"] = True
+    if args.micro_batch_size is not None:
+        cfg["data"]["micro_batch_size"] = int(args.micro_batch_size)
+    if args.grad_accum_steps is not None:
+        cfg["data"]["grad_accum_steps"] = int(args.grad_accum_steps)
     if args.seed is not None:
         cfg["seed"] = args.seed
 

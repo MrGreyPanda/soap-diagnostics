@@ -295,7 +295,9 @@ def train_run(
     ema_decay = float(train_cfg.get("ema_decay", 0.999))
     fisher_batches_n = int(train_cfg.get("fisher_probe_batches", 8))
     skip_milestone_diagnostics = bool(train_cfg.get("skip_milestone_diagnostics", False))
-    ckpt_interval = int(train_cfg.get("ckpt_interval", 2000))
+    ckpt_interval = int(train_cfg.get("ckpt_interval", 5000))
+    use_compile = bool(train_cfg.get("compile", False)) and device.type == "cuda"
+    fwd_model: nn.Module = torch.compile(model) if use_compile else model
 
     start_step = 0
     tokens_seen = 0
@@ -338,12 +340,12 @@ def train_run(
             lr = compute_lr(step - 1, total_steps, base_lr, warmup_steps, schedule, branch_step)
             optimizer.set_lr(lr)
             optimizer.zero_grad(set_to_none=True)
-            model.train()
+            fwd_model.train()
 
             step_loss = 0.0
             for _ in range(grad_accum):
                 batch = train_stream.get_batch(device=device)
-                loss = lm_cross_entropy_loss(model, batch) / float(grad_accum)
+                loss = lm_cross_entropy_loss(fwd_model, batch) / float(grad_accum)
                 loss.backward()
                 step_loss += float(loss.item())
                 tokens_seen += int(batch["input_ids"].numel())
@@ -362,8 +364,8 @@ def train_run(
 
             if is_log_step:
                 t_log0 = time.perf_counter()
-                val_loss = evaluate_cross_entropy_nats(model, eval_batches)
-                model.train()
+                val_loss = evaluate_cross_entropy_nats(fwd_model, eval_batches)
+                fwd_model.train()
 
                 if not skip_milestone_diagnostics and isinstance(optimizer, InstrumentedSOAP):
                     curvatures = optimizer.extract_curvatures()
