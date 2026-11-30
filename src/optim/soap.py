@@ -438,5 +438,35 @@ class SOAP(optim.Optimizer):
                 
         state['exp_avg_sq'] = exp_avg_sq
         return final
-    
-    
+
+
+def restore_fp32_optimizer_state(optimizer: optim.Optimizer, state_dict: dict) -> None:
+    """Restore saved float32 state tensors (including nested lists) after Optimizer.load_state_dict downcasting."""
+    saved_state = state_dict.get("state", {})
+    saved_groups = state_dict.get("param_groups", [])
+
+    def _move_exact(val, device):
+        if isinstance(val, torch.Tensor):
+            return val.detach().clone().to(device=device, dtype=val.dtype)
+        if isinstance(val, list):
+            return [_move_exact(v, device) for v in val]
+        if isinstance(val, tuple):
+            return tuple(_move_exact(v, device) for v in val)
+        return val
+
+    # Snapshot exact dtypes before PyTorch Optimizer.load_state_dict casts floating tensors to p.dtype.
+    orig_tensors = {
+        k: {sk: sv for sk, sv in st.items()}
+        for k, st in saved_state.items()
+    }
+    optim.Optimizer.load_state_dict(optimizer, state_dict)
+    for saved_g, cur_g in zip(saved_groups, optimizer.param_groups):
+        for saved_idx, p in zip(saved_g["params"], cur_g["params"]):
+            if saved_idx not in orig_tensors or p not in optimizer.state:
+                continue
+            for sk, sv in orig_tensors[saved_idx].items():
+                if isinstance(sv, (torch.Tensor, list, tuple)):
+                    optimizer.state[p][sk] = _move_exact(sv, p.device)
+
+
+SOAP.load_state_dict = lambda self, state_dict: restore_fp32_optimizer_state(self, state_dict)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import gc
 
 import torch
@@ -177,3 +178,50 @@ def test_adamw_uses_canonical_betas_while_soap_keeps_soap_betas() -> None:
 
     muon_opt = build_optimizer(model, {"optimizer": "muon", "betas": [0.95, 0.95], "adamw_betas": [0.9, 0.95]})
     assert muon_opt.adamw_aux.param_groups[0]["betas"] == (0.9, 0.95)
+
+
+def test_soap_and_shampoo_bfloat16_state_dict_resume_preserves_fp32() -> None:
+    torch.manual_seed(9)
+    x = torch.randint(0, 256, (2, 16))
+    for opt_name in ("soap", "shampoo"):
+        m1 = make_tiny_olmo2(dtype=torch.bfloat16)
+        opt1 = build_optimizer(
+            m1,
+            {"optimizer": opt_name, "lr": 5e-4, "weight_decay": 0.1, "precondition_frequency": 2},
+        )
+        for _ in range(3):
+            opt1.zero_grad()
+            loss = lm_loss(m1, {"input_ids": x, "labels": x})
+            loss.backward()
+            opt1.step()
+
+        sd_model = {k: v.detach().clone() for k, v in m1.state_dict().items()}
+        sd_opt = copy.deepcopy(opt1.state_dict())
+
+        m2 = make_tiny_olmo2(dtype=torch.bfloat16)
+        m2.load_state_dict(sd_model)
+        opt2 = build_optimizer(
+            m2,
+            {"optimizer": opt_name, "lr": 5e-4, "weight_decay": 0.1, "precondition_frequency": 2},
+        )
+        opt2.load_state_dict(sd_opt)
+
+        inner = opt2.soap if opt_name == "soap" else opt2.primary
+        for st in inner.state.values():
+            for sk, sv in st.items():
+                if isinstance(sv, torch.Tensor) and sv.is_floating_point():
+                    assert sv.dtype == torch.float32, f"{opt_name}.{sk} became {sv.dtype}"
+                elif isinstance(sv, list):
+                    for idx, item in enumerate(sv):
+                        if isinstance(item, torch.Tensor):
+                            assert item.dtype == torch.float32, f"{opt_name}.{sk}[{idx}] became {item.dtype}"
+
+        # Must step cleanly in bfloat16 without dtype mismatch and stay bit-close to un-reloaded m1
+        for _ in range(2):
+            for m, o in ((m1, opt1), (m2, opt2)):
+                o.zero_grad()
+                loss = lm_loss(m, {"input_ids": x, "labels": x})
+                loss.backward()
+                o.step()
+        for k in sd_model:
+            assert torch.equal(m1.state_dict()[k], m2.state_dict()[k])

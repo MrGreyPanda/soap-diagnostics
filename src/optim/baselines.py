@@ -8,6 +8,7 @@ from typing import Any
 import torch
 import torch.nn as nn
 
+from src.optim.soap import restore_fp32_optimizer_state
 from src.optim.soap_instrumented import InstrumentedSOAP, partition_model_parameters
 
 
@@ -175,6 +176,9 @@ class Shampoo(torch.optim.Optimizer):
                     p.mul_(1.0 - lr * wd)
                 p.add_(update, alpha=-lr)
         return loss
+
+    def load_state_dict(self, state_dict: dict[str, Any]) -> None:
+        restore_fp32_optimizer_state(self, state_dict)
 
 
 class HybridBaselineOptimizer:
