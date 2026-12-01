@@ -1,0 +1,327 @@
+\begin{thebibliography}{43}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Ashkboos et~al.(2024)Ashkboos, Mohtashami, Croci, Li, Jaggi, Alistarh,
+  Hoefler, and Hensman]{ashkboos2024quarot}
+Saleh Ashkboos, Amirkeivan Mohtashami, Maximilian~L. Croci, Bo~Li, Martin
+  Jaggi, Dan Alistarh, Torsten Hoefler, and James Hensman.
+\newblock {QuaRot}: Outlier-free 4-bit inference in rotated {LLM}s.
+\newblock In \emph{Advances in Neural Information Processing Systems
+  (NeurIPS)}, 2024.
+
+\bibitem[Chee et~al.(2023)Chee, Cai, Kuleshov, and De~Sa]{chee2023quip}
+Jerry Chee, Yaohui Cai, Volodymyr Kuleshov, and Christopher De~Sa.
+\newblock {QuIP}: 2-bit quantization of large language models with guarantees.
+\newblock In \emph{Advances in Neural Information Processing Systems
+  (NeurIPS)}, 2023.
+
+\bibitem[Cobbe et~al.(2021)Cobbe, Kosaraju, Bavarian, Chen, Jun, Kaiser,
+  Plappert, Tworek, Hilton, Nakano, Hesse, and Schulman]{cobbe2021gsm8k}
+Karl Cobbe, Vineet Kosaraju, Mohammad Bavarian, Mark Chen, Heewoo Jun, Lukasz
+  Kaiser, Matthias Plappert, Jerry Tworek, Jacob Hilton, Reiichiro Nakano,
+  Christopher Hesse, and John Schulman.
+\newblock Training verifiers to solve math word problems.
+\newblock \emph{arXiv preprint arXiv:2110.14168}, 2021.
+
+\bibitem[{DeepSeek-AI}(2025)]{deepseek2025r1}
+{DeepSeek-AI}.
+\newblock {DeepSeek-R1}: Incentivizing reasoning capability in {LLM}s via
+  reinforcement learning.
+\newblock \emph{arXiv preprint arXiv:2501.12948}, 2025.
+
+\bibitem[Defazio et~al.(2024)Defazio, Yang, Mehta, Mishchenko, Khaled, and
+  Cutkosky]{defazio2024road}
+Aaron Defazio, Xingyu Yang, Harsh Mehta, Konstantin Mishchenko, Ahmed Khaled,
+  and Ashok Cutkosky.
+\newblock The road less scheduled.
+\newblock In \emph{Advances in Neural Information Processing Systems
+  (NeurIPS)}, 2024.
+
+\bibitem[Dettmers et~al.(2022)Dettmers, Lewis, Belkada, and
+  Zettlemoyer]{dettmers2022llmint8}
+Tim Dettmers, Mike Lewis, Younes Belkada, and Luke Zettlemoyer.
+\newblock {LLM.int8()}: 8-bit matrix multiplication for transformers at scale.
+\newblock In \emph{Advances in Neural Information Processing Systems
+  (NeurIPS)}, 2022.
+
+\bibitem[Diao et~al.(2025)Diao, Yang, Fu, Dong, Su, Kliegl, Chen, Belcak,
+  Suhara, Yin, Patwary, Lin, Kautz, and Molchanov]{diao2025climbmix}
+Shizhe Diao, Yu~Yang, Yonggan Fu, Xin Dong, Dan Su, Markus Kliegl, Zijia Chen,
+  Peter Belcak, Yoshi Suhara, Hongxu Yin, Mostofa Patwary, Yingyan Lin, Jan
+  Kautz, and Pavlo Molchanov.
+\newblock {Nemotron-CLIMB}: {CL}ustering-based iterative data mixture
+  bootstrapping for language model pre-training.
+\newblock \emph{arXiv preprint arXiv:2504.13161}, 2025.
+
+\bibitem[Dong et~al.(2021)Dong, Cordonnier, and Loukas]{dong2021attention}
+Yihe Dong, Jean-Baptiste Cordonnier, and Andreas Loukas.
+\newblock Attention is not all you need: Pure attention loses rank doubly
+  exponentially with depth.
+\newblock In \emph{International Conference on Machine Learning (ICML)}, 2021.
+
+\bibitem[Eschenhagen et~al.(2023)Eschenhagen, Immer, Turner, Schneider, and
+  Hennig]{eschenhagen2023kfac}
+Runa Eschenhagen, Alexander Immer, Richard~E. Turner, Frank Schneider, and
+  Philipp Hennig.
+\newblock {K}ronecker-factored approximate curvature for modern neural network
+  architectures.
+\newblock In \emph{Advances in Neural Information Processing Systems
+  (NeurIPS)}, 2023.
+
+\bibitem[Frantar et~al.(2023)Frantar, Ashkboos, Hoefler, and
+  Alistarh]{frantar2023gptq}
+Elias Frantar, Saleh Ashkboos, Torsten Hoefler, and Dan Alistarh.
+\newblock {GPTQ}: Accurate post-training quantization for generative
+  pre-trained transformers.
+\newblock In \emph{International Conference on Learning Representations
+  (ICLR)}, 2023.
+
+\bibitem[George et~al.(2018)George, Laurent, Bouthillier, Ballas, and
+  Vincent]{george2018ekfac}
+Thomas George, C{\'e}sar Laurent, Xavier Bouthillier, Nicolas Ballas, and
+  Pascal Vincent.
+\newblock Fast approximate natural gradient descent in a {K}ronecker-factored
+  eigenbasis.
+\newblock In \emph{Advances in Neural Information Processing Systems
+  (NeurIPS)}, 2018.
+
+\bibitem[Gupta et~al.(2018)Gupta, Koren, and Singer]{gupta2018shampoo}
+Vineet Gupta, Tomer Koren, and Yoram Singer.
+\newblock {S}hampoo: Preconditioned stochastic tensor optimization.
+\newblock In \emph{International Conference on Machine Learning (ICML)}, 2018.
+
+\bibitem[H{\"a}gele et~al.(2024)H{\"a}gele, Bakouch, Kosson, Ben~Allal, von
+  Werra, and Jaggi]{hagele2024scaling}
+Alexander H{\"a}gele, Elie Bakouch, Atli Kosson, Loubna Ben~Allal, Leandro von
+  Werra, and Martin Jaggi.
+\newblock Scaling laws and compute-optimal training beyond fixed training
+  durations.
+\newblock In \emph{Advances in Neural Information Processing Systems
+  (NeurIPS)}, 2024.
+
+\bibitem[Henry et~al.(2020)Henry, Dachapally, Pawar, and Chen]{henry2020qknorm}
+Alex Henry, Prudhvi~Raj Dachapally, Shubham Pawar, and Yuxuan Chen.
+\newblock Query-key normalization for transformers.
+\newblock In \emph{Findings of EMNLP}, 2020.
+
+\bibitem[Hu et~al.(2024)Hu, Tu, Han, He, Cui, Long, Zheng, Fang, Huang, Zhao,
+  Zhang, Thai, Zhang, Wang, Yao, Zhao, Zhou, Cai, Zhai, Ding, Jia, Zeng, Li,
+  Liu, and Sun]{hu2024minicpm}
+Shengding Hu, Yuge Tu, Xu~Han, Chaoqun He, Ganqu Cui, Xiang Long, Zhi Zheng,
+  Yewei Fang, Yuxiang Huang, Weilin Zhao, Xinrong Zhang, Zheng~Leng Thai,
+  Kaihuo Zhang, Chongyi Wang, Yuan Yao, Chenyang Zhao, Jie Zhou, Jie Cai,
+  Zhongwu Zhai, Ning Ding, Chao Jia, Guoyang Zeng, Dahai Li, Zhiyuan Liu, and
+  Maosong Sun.
+\newblock {MiniCPM}: Unveiling the potential of small language models with
+  scalable training strategies.
+\newblock \emph{arXiv preprint arXiv:2404.06395}, 2024.
+
+\bibitem[Jordan et~al.(2024)Jordan, Jin, Boza, You, Cesista, Newhouse, and
+  Bernstein]{jordan2024muon}
+Keller Jordan, Yuchen Jin, Vlado Boza, Jiacheng You, Franz Cesista, Laker
+  Newhouse, and Jeremy Bernstein.
+\newblock Muon: An optimizer for hidden layers in neural networks.
+\newblock \url{https://kellerjordan.github.io/posts/muon/}, 2024.
+
+\bibitem[Keskar et~al.(2017)Keskar, Mudigere, Nocedal, Smelyanskiy, and
+  Tang]{keskar2017large}
+Nitish~Shirish Keskar, Dheevatsa Mudigere, Jorge Nocedal, Mikhail Smelyanskiy,
+  and Ping Tak~Peter Tang.
+\newblock On large-batch training for deep learning: Generalization gap and
+  sharp minima.
+\newblock In \emph{International Conference on Learning Representations
+  (ICLR)}, 2017.
+
+\bibitem[Kornblith et~al.(2019)Kornblith, Norouzi, Lee, and
+  Hinton]{kornblith2019cka}
+Simon Kornblith, Mohammad Norouzi, Honglak Lee, and Geoffrey Hinton.
+\newblock Similarity of neural network representations revisited.
+\newblock In \emph{International Conference on Machine Learning (ICML)}, 2019.
+
+\bibitem[Kunin et~al.(2021)Kunin, Sagastuy-Brena, Ganguli, Yamins, and
+  Tanaka]{kunin2021neural}
+Daniel Kunin, Javier Sagastuy-Brena, Surya Ganguli, Daniel L.~K. Yamins, and
+  Hidenori Tanaka.
+\newblock Neural mechanics: Symmetry and broken conservation laws in deep
+  learning dynamics.
+\newblock In \emph{International Conference on Learning Representations
+  (ICLR)}, 2021.
+
+\bibitem[Lambert et~al.(2024)Lambert, Morrison, Pyatkin, Huang, Ivison,
+  Brahman, Miranda, Liu, Dziri, Lyu, Gu, Malik, Graf, Hwang, Yang, Le~Bras,
+  Tafjord, Wilhelm, Soldaini, Smith, Wang, Dasigi, and
+  Hajishirzi]{lambert2024tulu3}
+Nathan Lambert, Jacob Morrison, Valentina Pyatkin, Shengyi Huang, Hamish
+  Ivison, Faeze Brahman, Lester James~V. Miranda, Alisa Liu, Nouha Dziri, Shane
+  Lyu, Yuling Gu, Saumya Malik, Victoria Graf, Jena~D. Hwang, Jiangjiang Yang,
+  Ronan Le~Bras, Oyvind Tafjord, Chris Wilhelm, Luca Soldaini, Noah~A. Smith,
+  Yizhong Wang, Pradeep Dasigi, and Hannaneh Hajishirzi.
+\newblock {T{\"u}lu 3}: Pushing frontiers in open language model post-training.
+\newblock \emph{arXiv preprint arXiv:2411.15124}, 2024.
+
+\bibitem[Li and Arora(2020)]{li2020exponential}
+Zhiyuan Li and Sanjeev Arora.
+\newblock An exponential learning rate schedule for deep learning.
+\newblock In \emph{International Conference on Learning Representations
+  (ICLR)}, 2020.
+
+\bibitem[Lin et~al.(2024)Lin, Tang, Tang, Yang, Chen, Wang, Xiao, Dang, Gan,
+  and Han]{lin2024awq}
+Ji~Lin, Jiaming Tang, Haotian Tang, Shang Yang, Wei-Ming Chen, Wei-Chen Wang,
+  Guangxuan Xiao, Xingyu Dang, Chuang Gan, and Song Han.
+\newblock {AWQ}: Activation-aware weight quantization for {LLM} compression and
+  acceleration.
+\newblock In \emph{Proceedings of Machine Learning and Systems (MLSys)}, 2024.
+
+\bibitem[Liu et~al.(2025{\natexlab{a}})Liu, Su, Yao, Jiang, Lai, Du, Qin, Xu,
+  Lu, Yan, Chen, Zheng, Liu, Liu, Yin, He, Zhu, Wang, Wang, Dong, Zhang, Kang,
+  Zhang, Xu, Zhang, Wu, Zhou, and Yang]{liu2025muon}
+Jingyuan Liu, Jianlin Su, Xingcheng Yao, Zhejun Jiang, Guokun Lai, Yulun Du,
+  Yidao Qin, Weixin Xu, Enzhe Lu, Junjie Yan, Yanru Chen, Huabin Zheng, Yibo
+  Liu, Shaowei Liu, Bohong Yin, Weiran He, Han Zhu, Yuzhi Wang, Jianzhou Wang,
+  Mengnan Dong, Zheng Zhang, Yongsheng Kang, Hao Zhang, Xinran Xu, Yutao Zhang,
+  Yuxin Wu, Xinyu Zhou, and Zhilin Yang.
+\newblock {M}uon is scalable for {LLM} training.
+\newblock \emph{arXiv preprint arXiv:2502.16982}, 2025{\natexlab{a}}.
+
+\bibitem[Liu et~al.(2025{\natexlab{b}})Liu, Zhao, Fedorov, Soran, Choudhary,
+  Krishnamoorthi, Chandra, Tian, and Blankevoort]{liu2025spinquant}
+Zechun Liu, Changsheng Zhao, Igor Fedorov, Bilge Soran, Dhruv Choudhary,
+  Raghuraman Krishnamoorthi, Vikas Chandra, Yuandong Tian, and Tijmen
+  Blankevoort.
+\newblock {SpinQuant}: {LLM} quantization with learned rotations.
+\newblock In \emph{International Conference on Learning Representations
+  (ICLR)}, 2025{\natexlab{b}}.
+
+\bibitem[Loshchilov and Hutter(2019)]{loshchilov2019adamw}
+Ilya Loshchilov and Frank Hutter.
+\newblock Decoupled weight decay regularization.
+\newblock In \emph{International Conference on Learning Representations
+  (ICLR)}, 2019.
+
+\bibitem[Martens and Grosse(2015)]{martens2015kfac}
+James Martens and Roger Grosse.
+\newblock Optimizing neural networks with {K}ronecker-factored approximate
+  curvature.
+\newblock In \emph{International Conference on Machine Learning (ICML)}, 2015.
+
+\bibitem[Morwani et~al.(2025)Morwani, Shapira, Vyas, Malach, Kakade, and
+  Janson]{morwani2025shampoo}
+Depen Morwani, Itai Shapira, Nikhil Vyas, Eran Malach, Sham Kakade, and Lucas
+  Janson.
+\newblock A new perspective on {S}hampoo's preconditioner.
+\newblock In \emph{International Conference on Learning Representations
+  (ICLR)}, 2025.
+
+\bibitem[Noci et~al.(2022)Noci, Anagnostidis, Biggio, Orvieto, Singh, and
+  Lucchi]{noci2022signal}
+Lorenzo Noci, Sotiris Anagnostidis, Luca Biggio, Antonio Orvieto, Sidak~Pal
+  Singh, and Aurelien Lucchi.
+\newblock Signal propagation in transformers: Theoretical perspectives and the
+  role of rank collapse.
+\newblock In \emph{Advances in Neural Information Processing Systems
+  (NeurIPS)}, 2022.
+
+\bibitem[{OLMo Team}(2025)]{olmo2025olmo2}
+{OLMo Team}.
+\newblock 2 {OLMo} 2 furious.
+\newblock \emph{arXiv preprint arXiv:2501.00656}, 2025.
+
+\bibitem[Pan et~al.(2025)Pan, Zhang, Wang, Yuan, Peng, and
+  Suhr]{pan2025tinyzero}
+Jiayi Pan, Junjie Zhang, Xingyao Wang, Lifan Yuan, Hao Peng, and Alane Suhr.
+\newblock {TinyZero}: Minimal reproduction of {DeepSeek-R1-Zero}.
+\newblock \url{https://github.com/Jiayi-Pan/TinyZero}, 2025.
+
+\bibitem[Raghu et~al.(2017)Raghu, Gilmer, Yosinski, and
+  Sohl-Dickstein]{raghu2017svcca}
+Maithra Raghu, Justin Gilmer, Jason Yosinski, and Jascha Sohl-Dickstein.
+\newblock {SVCCA}: Singular vector canonical correlation analysis for deep
+  learning dynamics and interpretability.
+\newblock In \emph{Advances in Neural Information Processing Systems
+  (NeurIPS)}, 2017.
+
+\bibitem[Roy and Vetterli(2007)]{roy2007erank}
+Olivier Roy and Martin Vetterli.
+\newblock The effective rank: A measure of effective dimensionality.
+\newblock In \emph{European Signal Processing Conference (EUSIPCO)}, 2007.
+
+\bibitem[Sanyal et~al.(2023)Sanyal, Neerkaje, Kaddour, Kumar, and
+  Sanghavi]{sanyal2023early}
+Sunny Sanyal, Atula Neerkaje, Jean Kaddour, Abhishek Kumar, and Sujay Sanghavi.
+\newblock Early weight averaging meets high learning rates for {LLM}
+  pre-training.
+\newblock \emph{arXiv preprint arXiv:2306.03241}, 2023.
+
+\bibitem[Shao et~al.(2024)Shao, Wang, Zhu, Xu, Song, Zhang, Li, Wu, and
+  Guo]{shao2024deepseekmath}
+Zhihong Shao, Peiyi Wang, Qihao Zhu, Runxin Xu, Junxiao Song, Mingchuan Zhang,
+  Y.~K. Li, Y.~Wu, and Daya Guo.
+\newblock {DeepSeekMath}: Pushing the limits of mathematical reasoning in open
+  language models.
+\newblock \emph{arXiv preprint arXiv:2402.03300}, 2024.
+
+\bibitem[Shazeer(2020)]{shazeer2020glu}
+Noam Shazeer.
+\newblock {GLU} variants improve transformer.
+\newblock \emph{arXiv preprint arXiv:2002.05202}, 2020.
+
+\bibitem[Su et~al.(2021)Su, Lu, Pan, Murtadha, Wen, and Liu]{su2021roformer}
+Jianlin Su, Yu~Lu, Shengfeng Pan, Ahmed Murtadha, Bo~Wen, and Yunfeng Liu.
+\newblock {RoFormer}: Enhanced transformer with rotary position embedding.
+\newblock \emph{arXiv preprint arXiv:2104.09864}, 2021.
+
+\bibitem[Sun et~al.(2024{\natexlab{a}})Sun, Chen, Kolter, and
+  Liu]{sun2024massive}
+Mingjie Sun, Xinlei Chen, J.~Zico Kolter, and Zhuang Liu.
+\newblock Massive activations in large language models.
+\newblock In \emph{Conference on Language Modeling (COLM)}, 2024{\natexlab{a}}.
+
+\bibitem[Sun et~al.(2024{\natexlab{b}})Sun, Liu, Bai, Bao, Zhao, Li, Hu, Yu,
+  Hou, Yuan, Jiang, Liu, and Liu]{sun2024flatquant}
+Yuxuan Sun, Ruikang Liu, Haoli Bai, Han Bao, Kang Zhao, Yuening Li, Jiaxin Hu,
+  Xianzhi Yu, Lu~Hou, Chun Yuan, Xin Jiang, Wulong Liu, and Jun Liu.
+\newblock {FlatQuant}: Flatness matters for {LLM} quantization.
+\newblock \emph{arXiv preprint arXiv:2410.09426}, 2024{\natexlab{b}}.
+
+\bibitem[Vlassis et~al.(2025)Vlassis, Ashkboos, Volkova, Hoefler, and
+  Alistarh]{vlassis2025beyond}
+Georgios Vlassis, Saleh Ashkboos, Anastasia Volkova, Torsten Hoefler, and Dan
+  Alistarh.
+\newblock Beyond outliers: A study of optimizers under quantization.
+\newblock \emph{arXiv preprint arXiv:2509.23500}, 2025.
+
+\bibitem[Vyas et~al.(2025)Vyas, Morwani, Zhao, Kwun, Shapira, Brandfonbrener,
+  Janson, and Kakade]{vyas2025soap}
+Nikhil Vyas, Depen Morwani, Rosie Zhao, Mujin Kwun, Itai Shapira, David
+  Brandfonbrener, Lucas Janson, and Sham Kakade.
+\newblock {SOAP}: Improving and stabilizing {S}hampoo using {A}dam.
+\newblock In \emph{International Conference on Learning Representations
+  (ICLR)}, 2025.
+
+\bibitem[Xiao et~al.(2023)Xiao, Lin, Seznec, Wu, Demouth, and
+  Han]{xiao2023smoothquant}
+Guangxuan Xiao, Ji~Lin, Mickael Seznec, Hao Wu, Julien Demouth, and Song Han.
+\newblock {SmoothQuant}: Accurate and efficient post-training quantization for
+  large language models.
+\newblock In \emph{International Conference on Machine Learning (ICML)}, 2023.
+
+\bibitem[Yano et~al.(2026)Yano, Kiyono, Kobayashi, Takase, and
+  Suzuki]{yano2026wso}
+Kazuki Yano, Shun Kiyono, Sosuke Kobayashi, Sho Takase, and Jun Suzuki.
+\newblock Pre-training {LLM} without learning rate decay enhances supervised
+  fine-tuning.
+\newblock In \emph{International Conference on Learning Representations
+  (ICLR)}, 2026.
+
+\bibitem[Zhang and Sennrich(2019)]{zhang2019rmsnorm}
+Biao Zhang and Rico Sennrich.
+\newblock Root mean square layer normalization.
+\newblock In \emph{Advances in Neural Information Processing Systems
+  (NeurIPS)}, 2019.
+
+\end{thebibliography}
