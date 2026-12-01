@@ -37,7 +37,7 @@ Curated bibliography for **Paper 1 (*Reading the Optimizer's Mind*)**, organized
   * Role: Kronecker-factored second-order baseline in Stage 1, directly connecting to *Beyond Outliers*.
 * **Shampoo Preconditioner Theory:** Morwani, D., Shapira, I., Vyas, N., Malach, E., Kakade, S., & Janson, L. (2024). *A New Perspective on Shampoo's Preconditioner* (ICLR 2025).  
   * Link: [arXiv:2406.17748](https://arxiv.org/abs/2406.17748)
-  * Role: Establishes what Shampoo's $(L, R)$ factors approximate (one power-iteration step toward optimal Kronecker factorization of $\mathbb{E}[\operatorname{vec}(G)\operatorname{vec}(G)^\top]$) and serves as the direct theoretical precursor to SOAP.
+  * Role: Establishes what Shampoo's $(L, R)$ factors approximate (one power-iteration step toward optimal Kronecker factorization of $\mathbb{E}[\mathrm{vec}(G)\mathrm{vec}(G)^\top]$) and serves as the direct theoretical precursor to SOAP.
 * **Muon:** Jordan, K., et al. (2024). *Muon: An optimizer for hidden layers in neural networks*; and Liu, J., et al. (2025). *Muon is Scalable for LLM Training*.  
   * Links: [Blog (`kellerjordan.github.io/posts/muon`)](https://kellerjordan.github.io/posts/muon/) | [arXiv:2502.16982](https://arxiv.org/abs/2502.16982)
   * Role: Newton-Schulz orthogonalized matrix-update baseline in Stage 1 (`AdamW` on embeddings/norms).
@@ -62,7 +62,7 @@ Curated bibliography for **Paper 1 (*Reading the Optimizer's Mind*)**, organized
   * Role: Standard subspace-alignment comparison baseline alongside Linear-CKA and top-$k$ principal angles $C^{\text{PA}}_k$.
 * **Hessian Bulk vs. Outlier Subspace:** Gur-Ari, G., Roberts, D. A., & Dyer, E. (2018). *Gradient Descent Happens in a Tiny Subspace*; and Ghorbani, B., Krishnan, S., & Xiao, Y. (2019). *An Investigation into Neural Net Optimization via Hessian Eigenvalue Density* (ICML 2019).  
   * Links: [arXiv:1812.04754](https://arxiv.org/abs/1812.04754) | [arXiv:1901.10159](https://arxiv.org/abs/1901.10159)
-  * Role: Foundational characterization of spike-vs-bulk curvature spectra motivating `erank`, $\operatorname{PR}$, and top-$k$ vs. tail-spectrum diagnostics.
+  * Role: Foundational characterization of spike-vs-bulk curvature spectra motivating `erank`, $\mathrm{PR}$, and top-$k$ vs. tail-spectrum diagnostics.
 * **Normalization Scale Symmetry:** Li, Z., & Arora, S. (2019). *An Exponential Learning Rate Schedule for Deep Learning* (ICLR 2020); and Kunin, D., et al. (2020). *Neural Mechanics: Symmetry and Broken Conservation Laws in Deep Learning Dynamics* (ICLR 2021).  
   * Links: [arXiv:1910.07454](https://arxiv.org/abs/1910.07454) | [arXiv:2012.04728](https://arxiv.org/abs/2012.04728)
   * Role: Formalizes scale invariance and rescaling symmetries induced by normalization layers, underpinning Gap 3 and `RMSNorm` $D_\gamma^{-1}$ un-scaling.

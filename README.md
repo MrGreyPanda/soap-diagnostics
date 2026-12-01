@@ -63,11 +63,15 @@ Across six controlled `2.50B`-token runs (`38,147` steps on `Nemotron-ClimbMix`)
 
 **Scale-Invariant Coupling:** Computes trace-normalized Frobenius overlap $C^{\text{Frob}}$ minus the exact Haar-random baseline, with a `PR/d > 0.95` stability guard and exact analytical $O(d)$ Haar $z$-score (`z_Haar`) via centered Frobenius norms:
 
-$$C^{\text{rand}}(A \to B) = \frac{\sqrt{\operatorname{PR}(L_A)\,\operatorname{PR}(R_B)}}{d}, \qquad \tilde{C}^{\text{excess}}(A \to B) = \frac{C^{\text{Frob}}(A \to B) - C^{\text{rand}}(A \to B)}{\max(1 - C^{\text{rand}}(A \to B),\; \varepsilon)}$$
+$$
+C^{\text{rand}}(A \to B) = \frac{\sqrt{\mathrm{PR}(L_A)\,\mathrm{PR}(R_B)}}{d}, \qquad \tilde{C}^{\text{excess}}(A \to B) = \frac{C^{\text{Frob}}(A \to B) - C^{\text{rand}}(A \to B)}{\max(1 - C^{\text{rand}}(A \to B),\; \varepsilon)}
+$$
 
 **`Olmo2` Interface Wiring:** Distinguishes post-norm residual un-scaling (RQ1) from pre-norm quantization sensitivity pullback (RQ2) across `Peri-RMSNorm` boundaries, handles `q_norm`/`k_norm` + `rotate_half` RoPE pairs + GQA head slicing, measures cross-head Frobenius energy in $R_O$, and compares against `Lag-k` ($k \in \{1, 2, 4, 8\}$) residual controls:
 
-$$\text{RQ1 (post-norm residual): } D_\gamma^{-1} L_A D_\gamma^{-1} \to R_B, \qquad \text{RQ2 (pre-norm pullback): } L_A \to D_\gamma R_B D_\gamma$$
+$$
+\text{RQ1 (post-norm residual): } D_\gamma^{-1} L_A D_\gamma^{-1} \to R_B, \qquad \text{RQ2 (pre-norm pullback): } L_A \to D_\gamma R_B D_\gamma
+$$
 
 **`fp32` Spectral Extraction & `(B, T)` Parity:** Keeps fast 1-step QR during training while extracting exact `fp32` spectra/eigenvectors only on logging steps, paired with a standalone `fp32` frozen Kronecker accumulator at strict training `(B, T)` parity for `AdamW`, `Muon`, and `Shampoo` (verified at Pearson $r = 0.9916$ / Spearman $\rho = 0.9851$ on summary interfaces at $1.74\%$ logging overhead).
 
