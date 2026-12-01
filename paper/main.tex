@@ -1,0 +1,214 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{geometry}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage[expansion=false]{microtype}
+\usepackage{natbib}
+\usepackage{url}
+\usepackage{xcolor}
+
+\geometry{margin=1in}
+\hypersetup{colorlinks=true,linkcolor=blue!55!black,citecolor=blue!55!black,urlcolor=blue!55!black,breaklinks=true}
+\setlength{\emergencystretch}{1.5em}
+
+\newcommand{\Cexcess}{\tilde{C}^{\text{excess}}}
+\newcommand{\Cfrob}{C^{\text{Frob}}}
+\newcommand{\Crand}{C^{\text{rand}}}
+\newcommand{\CPA}{C^{\text{PA}}}
+\newcommand{\erank}{\operatorname{erank}}
+\newcommand{\PR}{\operatorname{PR}}
+\newcommand{\tr}{\operatorname{tr}}
+\newcommand{\Dpair}{\Delta_{\text{pair}}}
+\newcommand{\codeid}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\todo}[1]{\textcolor{blue!70!black}{\textbf{[Pending Stage 1/2: #1]}}}
+
+\title{Reading the Optimizer's Mind: What {SOAP} Eigenbases Reveal About Cross-Layer Error Propagation, Quantization, and Post-Training Stability}
+
+\author{
+  Simon Menzi \\
+  Zurich, Switzerland
+}
+
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Second-order optimizers such as SOAP construct left and right gradient-covariance matrices $(L_l, R_l)$ and their eigenbases for every hidden linear layer during pre-training, then discard them once optimization ends. We study whether these internal curvature factors can serve as a lightweight diagnostic across training, quantization, and fine-tuning. Specifically, we define $\Cexcess(A \to B)$, a trace-normalized curvature overlap metric with analytical Haar-random null subtraction, together with inverse-RMSNorm un-scaling ($D_\gamma^{-1} L_A D_\gamma^{-1}$), per-head RoPE/GQA slicing, and lag-$k$ residual-stream controls matched to the \texttt{OLMo-2} architecture. Across six $2.5\text{B}$-token pre-training trajectories on a $124\text{M}$ \texttt{OLMo-2} model (\texttt{SOAP}, \texttt{Muon}, \texttt{Shampoo}, and \texttt{AdamW} under \texttt{WSD} decay and $80\%$-branched \texttt{WSO+EMA}), we observe a sharp geometric split across optimizers: \texttt{SOAP-WSD} collapses effective curvature rank ($\erank_{\text{attn}} = 30.6$) and intra-head value-output alignment ($C^{\text{VO}} = 0.0124$) and suffers $7.7\times$ worse \texttt{INT4} RTN quantization degradation ($0.0606$ vs.\ $0.0079$ nats for \texttt{AdamW-WSD}). Branching \texttt{SOAP} into \texttt{WSO+EMA} more than doubles $\erank_{\text{attn}}$ ($67.7$), nearly triples $C^{\text{VO}}$ ($0.0326$), and cuts \texttt{INT4} RTN error by $46\%$ ($0.0325$ nats). Controlling for layer depth, run fixed effects, and scalar weight/activation outlier metrics (MMR and Kurtosis), attention curvature geometry adds significant explanatory variance for \texttt{INT4} sensitivity ($\Delta R^2 = +0.065$, $p = 0.0160$ with run fixed effects; global Spearman $\rho = -0.7617$ on $C^{\text{VO}}$). Conversely, adjacent pairwise interactions $\Dpair(l, l+1)$ remain small at $124\text{M}$ ($< 6\times 10^{-4}$ nats) and Zero-RL Countdown GRPO stays near baseline ($\text{pass@8} \le 0.125$), directly scoping our upcoming \texttt{OLMo-2-0425-1B} ($1.485\text{B}$) Stage~2 validation toward quantization geometry and SFT retention.
+\end{abstract}
+
+% ============================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Language model pre-training maintains large optimizer states in GPU memory throughout training. While AdamW~\citep{loshchilov2019adamw} tracks only elementwise second moments, Kronecker-factored optimizers such as Shampoo~\citep{gupta2018shampoo}, K-FAC/EKFAC~\citep{martens2015kfac,george2018ekfac}, and SOAP~\citep{vyas2025soap} maintain explicit output and input gradient covariances $L_l = \mathbb{E}[G_l G_l^\top]$ and $R_l = \mathbb{E}[G_l^\top G_l]$ for each hidden linear projection. SOAP performs periodic eigendecompositions of $(L_l, R_l)$ and applies Adam inside the resulting eigenbases $(Q_{\text{out}}, Q_{\text{in}})$. Once pre-training concludes, these curvature estimates are usually thrown away.
+
+This paper asks whether SOAP's curvature factors carry useful structural information about the trained network that weight norms and activation statistics miss. The motivation comes directly from post-training quantization (PTQ). \citet{vlassis2025beyond} recently observed that models trained with different optimizers (\texttt{AdamW}, \texttt{Shampoo}, \texttt{Muon}, \texttt{SOAP}) show markedly different \texttt{INT4} and \texttt{FP8} quantization drops, even when standard per-layer outlier statistics such as weight Kurtosis, Max-to-Mean Ratio (MMR), or activation spikes~\citep{dettmers2022llmint8,sun2024massive} fail to distinguish them. One candidate explanation is cross-layer alignment: if large quantization perturbations along high-curvature output directions of layer $l$ ($L_l$) land directly on high-sensitivity input directions of layer $l+1$ ($R_{l+1}$), quantization error should compound across consecutive layers rather than add linearly.
+
+Measuring cross-layer curvature alignment in a real Transformer is less straightforward than in a linear chain, for four reasons. First, rescaling symmetries across normalization and bilinear layers ($W_V \mapsto c W_V$, $W_O \mapsto c^{-1} W_O$) leave network outputs unchanged while shifting Frobenius norms and raw eigenvalues arbitrarily~\citep{li2020exponential,kunin2021neural}. Any comparison across layers or optimizers must therefore be strictly scale-invariant. Second, architectures such as \texttt{OLMo-2}~\citep{olmo2025olmo2} use Peri-RMSNorm placement \citep{zhang2019rmsnorm} where normalizations sit after \texttt{self\_attn} and \texttt{mlp} sublayers, along with query-key normalization (\texttt{QK-Norm})~\citep{henry2020qknorm}, rotary position embeddings (RoPE)~\citep{su2021roformer}, and SwiGLU gating~\citep{shazeer2020glu}. Backpropagation already folds the RMSNorm weights $D_\gamma$ into pre-norm gradient covariances $L_l$, so naive cross-layer inner products double-count normalization scale. Third, because all layers read from and write to a shared residual stream, global residual anisotropy can create spurious similarity between any two depths~\citep{dong2021attention,noci2022signal}. Fourth, optimizers converge at different rates; comparing checkpoints only at fixed token counts mixes weight geometry with differences in validation loss.
+
+To isolate these effects cleanly, we build an open-source diagnostic framework (\texttt{soap-\allowbreak diagnostics}) around matched \texttt{OLMo-2} architectures at $124\text{M}$ and $1.485\text{B}$ parameters. We first define $\Cexcess$, a trace-normalized Frobenius overlap metric that subtracts the exact analytical expectation and variance of two independent Haar-random bases with matching spectra. We then wire $\Cexcess$ to the four physical interfaces of \texttt{OLMo-2}: Peri-RMSNorm residual boundaries (separating $D_\gamma^{-1} L_A D_\gamma^{-1}$ un-scaling for residual flow from forward perturbation pullback $D_\gamma R_B D_\gamma$), per-head attention ($C^{\text{QK}}$, $C^{\text{VO}}$), SwiGLU coordinate-versus-subspace alignment, and lag-$k$ ($k \in \{1,2,4,8\}$) plus activation-PCA controls. Finally, in Section~\ref{sec:setup}, we report Stage~0 readiness checks confirming online-versus-frozen curvature fidelity ($r = 0.9916$) at $1.74\%$ overhead and $1.485\text{B}$ memory feasibility, before presenting full $2.5\text{B}$-token Stage~1 ($124\text{M}$) results and Gate~2 regression tests in Section~\ref{sec:results}.
+
+% ============================================================================
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Second-Order and Orthogonalized Optimizers.}
+Kronecker-factored curvature approximations date back to K-FAC~\citep{martens2015kfac} and EKFAC~\citep{george2018ekfac}, and were extended to sequence-level Transformer Jacobians by~\citet{eschenhagen2023kfac}. Shampoo~\citep{gupta2018shampoo} maintains $L_l$ and $R_l$ gradient outer products to precondition updates via inverse fourth roots; \citet{morwani2025shampoo} showed that this preconditioner equals one power-iteration step toward the optimal Kronecker approximation of the second moment. SOAP~\citep{vyas2025soap} stabilizes Shampoo by running Adam in the eigenbasis of $(L_l, R_l)$, while Muon~\citep{jordan2024muon,liu2025muon} uses Newton-Schulz iterations to orthogonalize 2D hidden-layer updates directly. We compare all four optimizer families (\texttt{AdamW}, \texttt{Shampoo}, \texttt{Muon}, \texttt{SOAP}) under matched training tokens and matched validation loss.
+
+\paragraph{Subspace Alignment, Scale Symmetries, and Rank Collapse.}
+Linear-CKA~\citep{kornblith2019cka} and SVCCA~\citep{raghu2017svcca} compare internal representations across activations, while effective rank ($\erank$)~\citep{roy2007erank} summarizes spectral dimensionality independently of overall scale. In normalized networks, scaling symmetries~\citep{li2020exponential,kunin2021neural} invalidate unnormalized norms as geometric measures, and deep self-attention can exhibit rank collapse that degrades gradient propagation~\citep{dong2021attention,noci2022signal}. Our $\Cexcess$ metric brings analytical Haar-null normalization from random matrix theory to Kronecker gradient covariances rather than raw activations.
+
+\paragraph{Post-Training Quantization and Learning-Rate Schedules.}
+Low-bit PTQ methods address weight and activation outliers through Hessian-compensated column updates~\citep{frantar2023gptq}, activation scaling~\citep{xiao2023smoothquant,lin2024awq}, or orthogonal rotations such as QuIP~\citep{chee2023quip}, QuaRot~\citep{ashkboos2024quarot}, SpinQuant~\citep{liu2025spinquant}, and FlatQuant~\citep{sun2024flatquant}. \citet{vlassis2025beyond} showed that optimizer choice drives quantization gaps that single-layer outlier metrics cannot predict, motivating our pairwise subblock interaction metric $\Dpair(l, l+1)$. Separately, Warmup-Stable-Decay (WSD) schedules~\citep{hu2024minicpm,hagele2024scaling} enable mid-run branching, and \citet{yano2026wso} found that omitting terminal decay (Warmup-Stable-Only, WSO) preserves flatter basins~\citep{keskar2017large} that aid supervised fine-tuning (SFT). Because exponential moving weight averages (EMA) can also flatten solutions without omitting decay~\citep{sanyal2023early,defazio2024road}, we evaluate raw WSO, WSO+EMA, and WSD separately under both SFT~\citep{lambert2024tulu3} and Zero-RL GRPO~\citep{shao2024deepseekmath,deepseek2025r1,pan2025tinyzero}.
+
+% ============================================================================
+\section{Method: Scale-Invariant Curvature Diagnostics}
+\label{sec:method}
+
+\subsection{Kronecker Curvature Factors Under PyTorch Axis Conventions}
+For a linear layer $W \in \mathbb{R}^{d_{\text{out}} \times d_{\text{in}}}$ computing $Y = X W^\top$ over $N = B \cdot T$ tokens, with $X \in \mathbb{R}^{N \times d_{\text{in}}}$ and $\nabla_Y \mathcal{L} \in \mathbb{R}^{N \times d_{\text{out}}}$, let $G = (\nabla_Y \mathcal{L})^\top X \in \mathbb{R}^{d_{\text{out}} \times d_{\text{in}}}$ denote the minibatch gradient. SOAP maintains \texttt{fp32} moving averages of the output and input Kronecker factors~\citep{vyas2025soap}:
+\begin{equation}
+  L = \mathbb{E}[G G^\top] = Q_{\text{out}} \Lambda_{\text{out}} Q_{\text{out}}^\top \in \mathbb{R}^{d_{\text{out}} \times d_{\text{out}}}, \qquad
+  R = \mathbb{E}[G^\top G] = Q_{\text{in}} \Lambda_{\text{in}} Q_{\text{in}}^\top \in \mathbb{R}^{d_{\text{in}} \times d_{\text{in}}}.
+\end{equation}
+When $N = B \cdot T > 1$, expanding $G G^\top = (\nabla_Y \mathcal{L})^\top (X X^\top) (\nabla_Y \mathcal{L})$ introduces cross-token Gram terms across the microbatch~\citep{eschenhagen2023kfac}. Whenever we compute frozen-checkpoint curvature snapshots for non-SOAP baselines (\texttt{AdamW}, \texttt{Muon}, \texttt{Shampoo}), we therefore match the exact training microbatch shape $(B, T)$ used by SOAP.
+
+To keep spectral summaries invariant to layerwise rescaling, we evaluate Shannon-entropy effective rank~\citep{roy2007erank} and participation ratio ($\PR$) over normalized eigenvalues $p_i = \lambda_i / \sum_j \lambda_j$:
+\begin{equation}
+  \erank(M) = \exp\!\left(-\sum_{i: p_i > 0} p_i \log p_i\right), \qquad
+  \PR(M) = \frac{(\tr M)^2}{\tr(M^2)} = \frac{1}{\sum_i p_i^2}.
+\end{equation}
+
+\subsection{Excess Curvature Overlap (\texorpdfstring{$\Cexcess$}{C\_excess}) and Analytical Haar Null}
+Across a full $d$-dimensional basis ($d \times d$), principal angles between two complete orthonormal matrices $Q_{\text{out}}$ and $Q_{\text{in}}$ are trivially zero. Weighting eigenvectors by their eigenvalues yields a scale-invariant Frobenius cosine~\citep{kornblith2019cka} between unit-trace matrices $\hat{L}_A = L_A / \tr(L_A)$ and $\hat{R}_B = R_B / \tr(R_B)$ that requires only $O(d^2)$ arithmetic and no eigendecomposition:
+\begin{equation}
+  \Cfrob(A \to B) = \frac{\tr(\hat{L}_A \hat{R}_B)}{\|\hat{L}_A\|_F \, \|\hat{R}_B\|_F} = \frac{\sum_{i,j=1}^d \lambda^{\text{out}}_i \lambda^{\text{in}}_j (q_i^{\text{out}\top} q_j^{\text{in}})^2}{\|\boldsymbol{\lambda}^{\text{out}}\|_2 \, \|\boldsymbol{\lambda}^{\text{in}}\|_2} \in [0, 1].
+\end{equation}
+Because high-$\PR$ (nearly flat) spectra have large $\Cfrob$ even when their eigenbases are unrelated, we subtract the exact expectation under independent Haar-random orthogonal bases ($\mathbb{E}[(q_i^{\text{out}\top} q_j^{\text{in}})^2] = 1/d$):
+\begin{equation}
+  \Crand(A \to B) = \frac{\sqrt{\PR(L_A)\,\PR(R_B)}}{d}, \qquad
+  \Cexcess(A \to B) = \frac{\Cfrob(A \to B) - \Crand(A \to B)}{\max(1 - \Crand(A \to B),\; \varepsilon)}.
+\end{equation}
+Near initialization, isotropic spectra cause $\Crand \to 1$ and amplify noise in the denominator; we mask pairs with $\Crand > 0.95$ and additionally track the analytical Haar $z$-score $z_{\text{Haar}} = (\Cfrob - \Crand)/\sigma_{\text{Haar}}$ using centered matrices $\mathring{L}_A = \hat{L}_A - \frac{1}{d}I$ and $\mathring{R}_B = \hat{R}_B - \frac{1}{d}I$:
+\begin{equation}
+  \sigma_{\text{Haar}}^2 = \frac{2}{(d-1)(d+2)} \frac{\|\mathring{L}_A\|_F^2}{\|\hat{L}_A\|_F^2} \frac{\|\mathring{R}_B\|_F^2}{\|\hat{R}_B\|_F^2}.
+\end{equation}
+At milestone checkpoints, we also check top-$k$ ($k=64$) principal-angle overlap $\CPA_k(A \to B) = \frac{1}{k}\|Q_{\text{out},:k}^\top Q_{\text{in},:k}\|_F^2$ in \texttt{fp32}.
+
+\subsection{Architecture-Exact Interfaces in \texorpdfstring{\texttt{OLMo-2}}{OLMo-2}}
+Both our $124\text{M}$ and $1.485\text{B}$ models use the \texttt{Olmo2DecoderLayer} block~\citep{olmo2025olmo2}, which pairs Peri-RMSNorm residual connections with attention \texttt{QK-Norm}. We track four interfaces:
+\begin{enumerate}
+  \item \textbf{Peri-RMSNorm residual boundaries:} Each \texttt{post\_\allowbreak attention\_\allowbreak layernorm} and \texttt{post\_\allowbreak feedforward\_\allowbreak layernorm} ($\tilde{y} = D_\gamma y / \operatorname{rms}(y)$, $D_\gamma = \operatorname{diag}(\gamma)$~\citep{zhang2019rmsnorm}) sits immediately after $W_O^{(l)}$ and $W_{\text{down}}^{(l)}$. Since backpropagation already embeds $D_\gamma$ into pre-norm gradient covariances $L_A$, mapping $L_A$ into post-norm residual coordinates (RQ1) requires un-scaling via $D_\gamma^{-1} L_A D_\gamma^{-1}$. Conversely, forward propagation of pre-norm weight-quantization perturbations $\delta y = \Delta W_A x$ (RQ2) pulls downstream input sensitivity back across RMSNorm as $D_\gamma R_B D_\gamma$.
+  \item \textbf{Attention heads ($C^{\text{QK}}_l$ and $C^{\text{VO}}_l$):} Slicing by query and key-value heads ($H$, $H_{\text{kv}}$, $d_h$), we measure \texttt{q\_norm}/\texttt{k\_norm}-unscaled~\citep{henry2020qknorm} query-key alignment $C^{\text{QK}}_l$ alongside $2\times 2$ RoPE~\citep{su2021roformer} rotary-pair alignment, plus the value-to-output alignment $C^{\text{VO}}_l = \frac{1}{H}\sum_h \Cexcess(L_{V,l}^{(g(h))} \to R_{O,l}^{(h)})$.
+  \item \textbf{SwiGLU MLPs ($W_{\text{up}}, W_{\text{gate}} \to W_{\text{down}}$):} Because SwiGLU elementwise gating privileges individual hidden coordinates~\citep{shazeer2020glu}, we record both subspace alignment $\Cexcess$ and diagonal correlation $\operatorname{corr}(\operatorname{diag}(L_{\text{up}}), \operatorname{diag}(R_{\text{down}}))$.
+  \item \textbf{Lag-$k$ and activation-PCA controls:} We log cross-layer lag-$k$ overlap $\Cexcess(W_{\text{down}}^{(l)} \to W_Q^{(l+k)})$ for $k \in \{1, 2, 4, 8\}$ and unweighted activation PCA coupling so adjacent-layer effects can be separated from global residual anisotropy.
+\end{enumerate}
+
+\subsection{Super-Additive PTQ Interaction and Post-Training Probes}
+To avoid nonlinear perplexity scaling ($\exp(\mathcal{L})$) when comparing models at different losses, we measure \texttt{INT4} (RTN and GPTQ~\citep{frantar2023gptq}) and \texttt{FP8} PTQ drops as cross-entropy deltas $\Delta\mathcal{L}$ in nats, and define super-additive pairwise interaction across adjacent subblocks as
+\begin{equation}
+  \Dpair(l, l+1) = \Delta\mathcal{L}(\{l, l+1\}) - \bigl[\Delta\mathcal{L}(l) + \Delta\mathcal{L}(l+1)\bigr].
+\end{equation}
+We include a per-head $V \to O$ random orthogonal rotation control ($W_V \mapsto Q W_V$, $W_O \mapsto W_O Q^\top$), which preserves network outputs and $\Cexcess(L_V \to R_O)$ while mixing axis-aligned quantization errors~\citep{chee2023quip,ashkboos2024quarot}. For post-training plasticity, we combine a fixed-step SFT retention probe~\citep{lambert2024tulu3} with Zero-RL \texttt{Countdown} GRPO~\citep{shao2024deepseekmath,deepseek2025r1,pan2025tinyzero} across $\beta_{\text{KL}}$ sweeps, avoiding the near-zero reward variance seen when un-SFTed small models are evaluated on \texttt{GSM8K}~\citep{cobbe2021gsm8k}.
+
+% ============================================================================
+\section{Experimental Setup and Stage 0 Validation}
+\label{sec:setup}
+
+\paragraph{Two-Scale Model Ladder.}
+\begin{sloppypar}
+In Stage~1, we train a $124\text{M}$-parameter \texttt{Olmo2\allowbreak Config} model~\citep{olmo2025olmo2} from scratch (tied embeddings, $V=50{,}304$, $d=768$, $d_{\text{ff}}=2048$, 12 layers, 12 MHA heads, $T=1024$; 123.6M parameters) for $2.5\text{B}$ tokens per arm ($65{,}536$ tokens/step) on a disjoint $2.96\text{B}$-token shard of \texttt{Nemotron-\allowbreak ClimbMix}~\citep{diao2025climbmix}. Embeddings, output head, and 1D norms use AdamW across all runs; matrix parameters use either \texttt{SOAP}~\citep{vyas2025soap} ($\beta=(0.95, 0.95)$, $f=10$), \texttt{Muon}~\citep{liu2025muon}, \texttt{Shampoo}~\citep{gupta2018shampoo}, or \texttt{AdamW}~\citep{loshchilov2019adamw} ($\beta=(0.9, 0.95)$). A 1k-step \texttt{AdamW} LR sweep confirmed that higher LRs (from $1.0\times 10^{-3}$ to $3.0\times 10^{-3}$) degrade validation loss monotonically relative to $6.0\times 10^{-4}$ ($3.4727 \to 3.5425 \to 3.5686 \to 3.6471$). In Stage~2, we continue \texttt{allenai/\allowbreak OLMo-2-\allowbreak 0425-\allowbreak 1B}~\citep{olmo2025olmo2} from pre-cooldown checkpoint \texttt{stage1-\allowbreak step1907359-\allowbreak tokens4001B} (1.485B total parameters, $V=100{,}352$ untied, $d=2048$, $d_{\text{ff}}=8192$, 16 layers, $T=2048$) on \texttt{allenai/\allowbreak olmo-mix-1124}.
+\end{sloppypar}
+
+\paragraph{Stage 0 Verification and Gate~1 Checks.}
+Before starting Stage~1, all 17 unit tests passed locally and on cloud GPUs, verifying scale invariance ($<10^{-5}$), $V\to O$ rotation invariance, \texttt{fp32} eigenvector orthogonality ($<10^{-4}$), \texttt{bfloat16} optimizer state resume, WSO EMA branching, and deterministic resume. Stage~0B runs on A100-80GB and RTX~PRO~6000 GPUs established four readiness checks (Table~\ref{tab:stage0b}):
+\begin{itemize}
+  \item \textbf{Online vs.\ Frozen Fisher Fidelity:} Across 128 training batches on 1k-step \texttt{124M} SOAP ($31.8\text{\,s}$), online SOAP EMA factors match frozen Fisher covariances with Pearson $r = 0.9916$ (Spearman $\rho = 0.9851$) on summary interface couplings, $r = 0.9799$ ($\rho = 0.9787$) across per-layer interfaces, and $r = 0.9775$ ($\rho = 0.9782$) on $\erank$, at $1.74\%$ logging overhead.
+  \item \textbf{Quantization Sensitivity Signal:} At 1k steps ($65.5\text{M}$ tokens), SOAP and Muon achieve much lower base loss than AdamW ($3.72$ vs.\ $4.31$ nats on the probe) and exhibit larger \texttt{INT4} RTN drops, which GPTQ~\citep{frantar2023gptq} reduces by $4.4\times$ on SOAP ($+0.02216 \to +0.00507$). Full $2.5\text{B}$-token Stage~1 runs are therefore needed to compare optimizers at matched validation loss.
+  \item \textbf{GRPO Signal and 1B Memory Budget:} A 100-step \texttt{Countdown} GRPO probe ($\beta_{\text{KL}}=0.04$, 8 rollouts, $235.2\text{\,s}$) on \texttt{124M} SOAP maintained healthy reward spread ($\text{std}=0.1364 \to 0.1616$) and improved mean reward ($0.1216 \to 0.1647$) at KL $0.00142$. With gradient checkpointing and microbatch size 4, \texttt{OLMo-2-0425-1B} ($48$ matrices of size $8192\times 8192$) fits on a single 80\,GB GPU ($70.15\text{\,GB}$ peak VRAM, $1.95\text{\,s/step}$, $4{,}196\text{\,tok/s}$, $43.86\text{\,s}$ per \texttt{eigh} log).
+\end{itemize}
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{5.5pt}
+\caption{Stage~0B 1k-step ($65.5\text{M}$ tokens) verification on \texttt{OLMo2-124M} (\texttt{ClimbMix} 100M slice) with \texttt{summary\_only} PTQ on a 262k-token probe.}
+\label{tab:stage0b}
+\begin{tabular}{lcccccc}
+\toprule
+& & & & \multicolumn{3}{c}{PTQ Full-Model $\Delta\mathcal{L}$ (nats)} \\
+\cmidrule(lr){5-7}
+Optimizer & Val Loss & Log Overhead & Probe Loss & \texttt{INT4} RTN & \texttt{INT4} GPTQ & \texttt{FP8} \\
+\midrule
+SOAP    & $2.9081$ & $1.74\%$ & $3.7212$ & $+0.02216$ & $+0.00507$ & $+0.00133$ \\
+Muon    & $2.8993$ & $7.29\%$ & $3.7240$ & $+0.01479$ & $+0.00476$ & $+0.00078$ \\
+Shampoo & $2.9787$ & $5.55\%$ & $3.7917$ & $+0.00610$ & $+0.00222$ & $+0.00032$ \\
+AdamW   & $3.4727$ & $7.73\%$ & $4.3098$ & $+0.00184$ & $+0.00036$ & $+0.00013$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================================
+\section{Stage 1 (124M) Empirical Results and Stage 2 Scope}
+\label{sec:results}
+
+We completed six $2.50\text{B}$-token training trajectories ($38{,}147$ steps at $65{,}536$ tokens/step) on \texttt{OLMo2-124M} across \texttt{Muon} (\texttt{WSD}), \texttt{AdamW} (\texttt{WSD} and $80\%$-branched \texttt{WSO+EMA}), \texttt{Shampoo} (\texttt{WSD}), and \texttt{SOAP} (\texttt{WSD} and $80\%$-branched \texttt{WSO+EMA}), preserving eight full-weight and spectral milestones plus final \texttt{fp32} curvature snapshots per run.
+
+\input{figures/summary_table}
+
+\subsection{Pre-Training Geometry Across Optimizers and Schedules}
+As summarized in Table~\ref{tab:stage1_summary} and Figure~\ref{fig:stage1_evol}, optimizers reach broadly comparable held-out cross-entropy at $2.50\text{B}$ tokens (\texttt{Muon} $3.0734$, \texttt{AdamW-WSD} $3.0940$, \texttt{Shampoo} $3.1024$, \texttt{SOAP-WSO+EMA} $3.1205$, \texttt{AdamW-WSO+EMA} $3.1283$, \texttt{SOAP-WSD} $3.1328$), yet they leave markedly different spectral and cross-layer signatures. Under linear \texttt{WSD} decay from step $30{,}517$ to $38{,}147$, \texttt{SOAP} experiences sharp spectral contraction: mean attention effective rank drops to $\erank_{\text{attn}} = 30.6$ and MLP effective rank to $76.4$, accompanied by low intra-head value-to-output alignment ($C^{\text{VO}} = 0.0124$). Replacing terminal cooldown with constant-rate \texttt{WSO} plus exponential moving weight averaging (\codeid{ema_decay=0.999}) reverses that contraction, more than doubling $\erank_{\text{attn}}$ ($67.7$) and MLP $\erank$ ($198.4$) while nearly tripling $C^{\text{VO}}$ ($0.0326$). By contrast, \texttt{AdamW} and \texttt{Shampoo} retain much higher value-to-output alignment ($C^{\text{VO}} = 0.1400\text{--}0.1671$) throughout training.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig2_subspace_evolution_lagk.pdf}
+\caption{Evolution of mean attention effective rank ($\erank_{\text{attn}}$) and intra-head $V \to O$ alignment ($C^{\text{VO}}$) over $38{,}147$ steps ($2.5\text{B}$ tokens) across optimizers and the step-$30{,}517$ \texttt{WSO+EMA} branch.}
+\label{fig:stage1_evol}
+\end{figure}
+
+\subsection{Quantization Sensitivity and Gate 2 Regressions}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig3_quantization_propagation.pdf}
+\caption{(a) Full-model PTQ degradation ($\Delta\mathcal{L}$ in nats) at step $38{,}147$ across optimizers and schedules. (b) Attention subblock $C^{\text{VO}}$ versus marginal \texttt{INT4} RTN loss drop across all 72 attention subblocks ($6$ runs $\times$ $12$ layers; Spearman $\rho = -0.7617$, $p = 7.97\times 10^{-15}$).}
+\label{fig:stage1_ptq}
+\end{figure}
+
+Replicating \citet{vlassis2025beyond} under controlled tokens and architecture, \texttt{SOAP-WSD} is $7.7\times$ more fragile to weight-only \texttt{INT4} RTN than \texttt{AdamW-WSD} ($0.0606$ vs.\ $0.0079$ nats), with \texttt{Muon} second most fragile ($0.0369$ nats) and \texttt{Shampoo} intermediate ($0.0184$ nats; Figure~\ref{fig:stage1_ptq}a). Hessian-compensated \texttt{INT4} GPTQ~\citep{frantar2023gptq} reduces \texttt{SOAP-WSD}'s drop by $5.0\times$ ($0.0122$ nats). Crucially, branching \texttt{SOAP} into \texttt{WSO+EMA} at $80\%$ cuts full-model \texttt{INT4} RTN degradation by $46\%$ ($0.0606 \to 0.0325$ nats) and \texttt{FP8} drop by $60\%$ ($0.0057 \to 0.0023$ nats), mirroring its recovery in $\erank$ and $C^{\text{VO}}$ (Figure~\ref{fig:stage1_traj}a). Applying a random per-head $V \to O$ orthogonal rotation roughly doubles \texttt{INT4} RTN degradation across every model (\texttt{SOAP-WSD} $0.1157$, \texttt{SOAP-WSO+EMA} $0.0685$, \texttt{Muon} $0.0641$, \texttt{AdamW-WSD} $0.0171$), confirming axis-aligned sensitivity at the attention output boundary.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig4_wso_vs_wsd_posttrain.pdf}
+\caption{(a) Milestone \texttt{INT4} RTN trajectories showing WSD cooldown degradation vs.\ WSO+EMA recovery on \texttt{SOAP}. (b) 300-step SFT final task loss versus held-out forgetting ($\Delta_{\text{ret}}$ in nats).}
+\label{fig:stage1_traj}
+\end{figure}
+
+Because attention projections couple via intra-head $C^{\text{VO}}$ whereas SwiGLU MLPs gate along coordinate axes, pooling both block types into one linear regression masks block-specific mechanisms ($\Delta R^2 = +0.028$, $p = 0.465$). Evaluated within their matched subblock families ($n=72$ each) above scalar weight/activation baselines (layer depth, weight MMR, weight Kurtosis, Frobenius norm, activation MMR, and activation Kurtosis; Figure~\ref{fig:stage1_reg}b), curvature geometry provides statistically significant added explanatory power:
+\begin{itemize}
+  \item \textbf{Attention PTQ:} Spectral and interface metrics (\codeid{vo_coupling}, \codeid{erank_in}, \codeid{pr_ratio_in}, \codeid{attn_to_up_unscaled}, \codeid{qk_unscaled}, \codeid{r_o_intra_head_energy_frac}) yield $\Delta R^2 = +0.142$ ($F = 2.98$, $p = 0.0130$) on \texttt{INT4} GPTQ OLS and $\Delta R^2 = +0.071$ ($F = 2.90$, $p = 0.0151$) on \texttt{INT4} RTN rank regression. Controlling additionally for run identity via run fixed effects preserves significance on \texttt{INT4} RTN ($\Delta R^2 = +0.065$, $F = 3.34$, $p = 0.0160$; Figure~\ref{fig:stage1_ptq}b).
+  \item \textbf{MLP PTQ:} Curvature features yield $\Delta R^2 = +0.062$ ($F = 2.37$, $p = 0.0408$ OLS; $\Delta R^2 = +0.072$, $p = 0.0174$ rank) on \texttt{INT4} RTN. Within \texttt{SOAP-WSD} and \texttt{SOAP-WSO+EMA}, input effective rank $\erank_{\text{in}}$ predicts layerwise MLP degradation at Spearman $\rho = -0.895$ and $\rho = -0.881$, where weight MMR reaches only $\rho = -0.210$ and $-0.077$ (Figure~\ref{fig:stage1_reg}a).
+  \item \textbf{Pairwise Interaction ($\Dpair$) Null at 124M:} On $124\text{M}$, adjacent pairwise interactions $\Dpair(l, l+1)$ remain small ($-4.2\times 10^{-4}$ to $+5.85\times 10^{-4}$ nats, roughly $1\%$ of full-model error), so boundary alignment $\Cexcess$ does not explain significant variance in $\Dpair$ at this depth ($p = 0.45\text{--}0.60$).
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig5_posttrain_diagnostics.pdf}
+\caption{(a) Within-run layerwise Spearman correlation with MLP \texttt{INT4} RTN drop for input $\erank$ versus weight MMR. (b) Gate~2 nested regression $R^2$ decomposition over depth, weight/activation outliers, and run fixed effects.}
+\label{fig:stage1_reg}
+\end{figure}
+
+\subsection{Post-Training SFT Retention, GRPO Null, and Stage 2 Scoping}
+Under 300-step SFT, optimizers exhibit a pronounced plasticity--retention trade-off (Figure~\ref{fig:stage1_traj}b): \texttt{SOAP-WSD} attains the lowest final task loss ($1.472$ vs.\ $1.974$ on \texttt{AdamW-WSD}, $2.065$ on \texttt{Muon}, and $2.145$ on \texttt{Shampoo}), whereas \texttt{AdamW} preserves held-out ClimbMix loss near zero forgetting ($\Delta_{\text{ret}} = +0.0004\text{--}+0.0017$ nats vs.\ $+0.0330$ and $+0.0409$ for \texttt{SOAP}). Conversely, 100-step Zero-RL Countdown GRPO sweeps ($\beta_{\text{KL}} \in \{0.01, 0.04, 0.10\}$) remain near random capability across all six $124\text{M}$ checkpoints ($\text{pass@8} \in [0.000, 0.125]$, mean reward $0.115\text{--}0.166$), yielding no reliable Reward--KL divergence between \texttt{WSO} and \texttt{WSD}. Following our pre-registered Gate~2 criterion, we drop Zero-RL GRPO rollouts from Stage~2 (\texttt{OLMo-2-0425-1B}) so cloud compute concentrates on whether curvature geometry, \texttt{WSO+EMA} PTQ recovery, SFT plasticity, and super-additive $\Dpair(l, l+1)$ amplification hold at $1.485\text{B}$ scale.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

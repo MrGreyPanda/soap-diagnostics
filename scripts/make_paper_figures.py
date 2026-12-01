@@ -10,13 +10,15 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 import pyarrow.parquet as pq
+from scipy import stats
 
 plt.rcParams.update(
     {
         "pdf.fonttype": 42,
         "ps.fonttype": 42,
-        "font.size": 10,
+        "font.size": 9.5,
         "axes.spines.top": False,
         "axes.spines.right": False,
     }
@@ -25,30 +27,48 @@ plt.rcParams.update(
 # Okabe-Ito colorblind-safe palette
 OKABE_ITO = ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#F0E442", "#000000"]
 
+RUN_LABELS = {
+    "soap_s42": "SOAP (WSD)",
+    "soap_s42_wso": "SOAP (WSO+EMA)",
+    "adamw_s42": "AdamW (WSD)",
+    "adamw_s42_wso": "AdamW (WSO+EMA)",
+    "muon_s42": "Muon (WSD)",
+    "shampoo_s42": "Shampoo (WSD)",
+}
+
+RUN_COLORS = {
+    "soap_s42": OKABE_ITO[0],
+    "soap_s42_wso": OKABE_ITO[5],
+    "adamw_s42": OKABE_ITO[1],
+    "adamw_s42_wso": OKABE_ITO[4],
+    "muon_s42": OKABE_ITO[2],
+    "shampoo_s42": OKABE_ITO[3],
+}
+
 
 def make_fig1_schematic(out_dir: Path) -> None:
-    fig, ax = plt.subplots(figsize=(7.5, 3.2), dpi=300)
+    fig, ax = plt.subplots(figsize=(7.5, 3.1), dpi=300)
     ax.axis("off")
     boxes = [
-        (0.04, 0.52, 0.22, 0.30, "Layer l W_O / W_down\nPre-Norm L_A (axis='out')", OKABE_ITO[0]),
-        (0.32, 0.52, 0.24, 0.30, "Peri-RMSNorm D_gamma\nUnscale: D_g^-1 L_A D_g^-1\nPullback: D_g R_B D_g", OKABE_ITO[1]),
-        (0.62, 0.52, 0.32, 0.30, "Layer l+1 Inputs\nR_B (axis='in') -> C_excess", OKABE_ITO[2]),
-        (0.04, 0.10, 0.42, 0.28, "Intra-Attention: QK-Norm/RoPE (C^QK) & V->O (C^VO)", OKABE_ITO[3]),
-        (0.52, 0.10, 0.42, 0.28, "Intra-MLP SwiGLU: Subspace + Diag Correlation", OKABE_ITO[4]),
+        (0.03, 0.54, 0.23, 0.30, "Layer l W_O / W_down\nPre-Norm L_A (axis='out')", OKABE_ITO[0]),
+        (0.32, 0.54, 0.25, 0.30, "Peri-RMSNorm D_gamma\nUnscale: D_g^-1 L_A D_g^-1\nPullback: D_g R_B D_g", OKABE_ITO[1]),
+        (0.63, 0.54, 0.34, 0.30, "Layer l+1 Inputs\nR_B (axis='in') -> C_excess", OKABE_ITO[2]),
+        (0.03, 0.10, 0.44, 0.28, "Intra-Attention: QK-Norm/RoPE (C^QK) & V->O (C^VO)", OKABE_ITO[3]),
+        (0.53, 0.10, 0.44, 0.28, "Intra-MLP SwiGLU: Subspace + Diag Correlation", OKABE_ITO[4]),
     ]
     for x, y, w, h, label, color in boxes:
-        rect = plt.Rectangle((x, y), w, h, facecolor=color, alpha=0.18, edgecolor=color, lw=1.6)
+        rect = plt.Rectangle((x, y), w, h, facecolor=color, alpha=0.16, edgecolor=color, lw=1.6)
         ax.add_patch(rect)
-        ax.text(x + w / 2, y + h / 2, label, ha="center", va="center", fontsize=8.5, fontweight="bold")
-    ax.annotate("", xy=(0.32, 0.67), xytext=(0.26, 0.67), arrowprops=dict(arrowstyle="->", lw=1.5))
-    ax.annotate("", xy=(0.62, 0.67), xytext=(0.56, 0.67), arrowprops=dict(arrowstyle="->", lw=1.5))
-    ax.set_title("Fig. 1: Olmo2 Curvature Interface Extraction", fontsize=11, fontweight="bold")
+        ax.text(x + w / 2, y + h / 2, label, ha="center", va="center", fontsize=8.3, fontweight="bold")
+    ax.annotate("", xy=(0.32, 0.69), xytext=(0.26, 0.69), arrowprops=dict(arrowstyle="->", lw=1.5))
+    ax.annotate("", xy=(0.63, 0.69), xytext=(0.57, 0.69), arrowprops=dict(arrowstyle="->", lw=1.5))
+    ax.set_title("OLMo-2 Curvature Interface Extraction", fontsize=10.5, fontweight="bold")
     fig.savefig(out_dir / "fig1_interface_schematic.pdf", bbox_inches="tight", dpi=300)
     plt.close(fig)
 
 
 def make_fig2_evolution_and_lag(df, out_dir: Path) -> None:
-    fig, axes = plt.subplots(1, 2, figsize=(9.0, 3.5), dpi=300)
+    fig, axes = plt.subplots(1, 2, figsize=(9.0, 3.4), dpi=300)
     steps = df["step"].to_numpy()
     if "mean_erank_attn" in df.columns:
         axes[0].plot(steps, df["mean_erank_attn"], color=OKABE_ITO[0], label="Attention erank", lw=2)
@@ -72,6 +92,35 @@ def make_fig2_evolution_and_lag(df, out_dir: Path) -> None:
     plt.close(fig)
 
 
+def make_fig2_stage1_evolution(runs_dir: Path, out_dir: Path) -> None:
+    fig, axes = plt.subplots(1, 2, figsize=(9.4, 3.5), dpi=300)
+    for run in ("soap_s42", "soap_s42_wso", "adamw_s42", "muon_s42", "shampoo_s42"):
+        sched = "wso" if run.endswith("_wso") else "wsd"
+        p = runs_dir / run / f"metrics_{sched}.parquet"
+        if not p.exists():
+            continue
+        df = pq.read_table(p).to_pandas()
+        if run.endswith("_wso"):
+            df = df[df["step"] >= 30517]
+        steps = df["step"].to_numpy() / 1000.0
+        axes[0].plot(steps, df["mean_erank_attn"], color=RUN_COLORS[run], label=RUN_LABELS[run], lw=1.9)
+        axes[1].plot(steps, df["mean_vo_coupling"], color=RUN_COLORS[run], label=RUN_LABELS[run], lw=1.9)
+
+    axes[0].axvline(30.517, color="gray", linestyle=":", lw=1.2)
+    axes[0].set_title("(a) Attention Effective Rank (erank)")
+    axes[0].set_xlabel("Step (x1k)")
+    axes[0].set_ylabel("Mean Attn erank")
+    axes[0].legend(frameon=False, fontsize=7.8, loc="upper left")
+
+    axes[1].axvline(30.517, color="gray", linestyle=":", lw=1.2)
+    axes[1].set_title("(b) Intra-Head Value-to-Output Alignment (C^VO)")
+    axes[1].set_xlabel("Step (x1k)")
+    axes[1].set_ylabel("Mean C^VO")
+    fig.tight_layout()
+    fig.savefig(out_dir / "fig2_subspace_evolution_lagk.pdf", bbox_inches="tight", dpi=300)
+    plt.close(fig)
+
+
 def make_fig3_ptq_scatter(eval_wsd: dict, eval_wso: dict, out_dir: Path) -> None:
     fig, ax = plt.subplots(figsize=(6.0, 3.8), dpi=300)
     for idx, (name, ev) in enumerate([("WSD", eval_wsd), ("WSO", eval_wso)]):
@@ -84,8 +133,49 @@ def make_fig3_ptq_scatter(eval_wsd: dict, eval_wso: dict, out_dir: Path) -> None
     ax.axhline(0.0, color="gray", linestyle="--", lw=1)
     ax.set_xlabel("Sum of Marginal Subblock Drops ΔL_1 + ΔL_2 (nats)")
     ax.set_ylabel("Super-Additive Interaction Δ_pair (nats)")
-    ax.set_title("Fig. 3: Quantization Error Propagation (INT4 RTN)")
+    ax.set_title("Quantization Error Propagation (INT4 RTN)")
     ax.legend(frameon=False)
+    fig.tight_layout()
+    fig.savefig(out_dir / "fig3_quantization_propagation.pdf", bbox_inches="tight", dpi=300)
+    plt.close(fig)
+
+
+def make_fig3_stage1_ptq(report: dict, out_dir: Path) -> None:
+    fig, axes = plt.subplots(1, 2, figsize=(9.6, 3.6), dpi=300)
+    order = ["adamw_s42", "adamw_s42_wso", "shampoo_s42", "soap_s42_wso", "muon_s42", "soap_s42"]
+    x = np.arange(len(order))
+    w = 0.27
+    rtn_vals = [report["runs"][r]["ptq_summary"]["methods"]["int4_rtn"]["full_delta_nats"] for r in order]
+    gptq_vals = [report["runs"][r]["ptq_summary"]["methods"]["int4_gptq"]["full_delta_nats"] for r in order]
+    vo_vals = [report["runs"][r]["ptq_summary"]["vo_rotated_int4_rtn_full"] for r in order]
+
+    axes[0].bar(x - w, rtn_vals, width=w, color=OKABE_ITO[0], label="INT4 RTN")
+    axes[0].bar(x, gptq_vals, width=w, color=OKABE_ITO[2], label="INT4 GPTQ")
+    axes[0].bar(x + w, vo_vals, width=w, color=OKABE_ITO[1], label="V->O Rot RTN")
+    axes[0].set_xticks(x)
+    axes[0].set_xticklabels([RUN_LABELS[r].replace(" (", "\n(") for r in order], fontsize=7.5)
+    axes[0].set_ylabel("Cross-Entropy Drop ΔL (nats)")
+    axes[0].set_title("(a) Full-Model PTQ Degradation (Step 38,147)")
+    axes[0].legend(frameon=False, fontsize=8)
+
+    sb = pd.DataFrame(report["subblock_rows"])
+    attn_rtn = sb[(sb["method"] == "int4_rtn") & (sb["btype"] == "attn")]
+    for run in order:
+        sub = attn_rtn[attn_rtn["run"] == run]
+        axes[1].scatter(
+            sub["vo_coupling"],
+            sub["delta_nats"],
+            color=RUN_COLORS[run],
+            label=RUN_LABELS[run],
+            alpha=0.85,
+            s=32,
+        )
+    rho, pval = stats.spearmanr(attn_rtn["vo_coupling"], attn_rtn["delta_nats"])
+    axes[1].set_xlabel("Intra-Head V->O Coupling C^VO")
+    axes[1].set_ylabel("Attention Subblock INT4 RTN ΔL (nats)")
+    axes[1].set_title(f"(b) Attention Subblock Coupling vs. RTN (rho={rho:.2f}, p={pval:.1e})")
+    axes[1].legend(frameon=False, fontsize=7.3, loc="upper right")
+
     fig.tight_layout()
     fig.savefig(out_dir / "fig3_quantization_propagation.pdf", bbox_inches="tight", dpi=300)
     plt.close(fig)
@@ -116,6 +206,40 @@ def make_fig4_wso_vs_wsd(eval_wsd: dict, eval_wso: dict, out_dir: Path) -> None:
     plt.close(fig)
 
 
+def make_fig4_stage1_trajectory_and_sft(report: dict, out_dir: Path) -> None:
+    fig, axes = plt.subplots(1, 2, figsize=(9.6, 3.5), dpi=300)
+    for run in ("soap_s42", "soap_s42_wso", "adamw_s42", "muon_s42", "shampoo_s42"):
+        pts = report["runs"][run]["milestone_ptq"]
+        if run.endswith("_wso"):
+            pts = [p for p in pts if p["step"] >= 30517]
+        steps = [p["step"] / 1000.0 for p in pts]
+        vals = [p["int4_rtn_full_delta_nats"] for p in pts]
+        axes[0].plot(steps, vals, marker="o", ms=3.5, color=RUN_COLORS[run], label=RUN_LABELS[run], lw=1.8)
+    axes[0].axvline(30.517, color="gray", linestyle=":", lw=1.2)
+    axes[0].set_xlabel("Step (x1k)")
+    axes[0].set_ylabel("Full INT4 RTN Drop ΔL (nats)")
+    axes[0].set_title("(a) INT4 RTN Trajectory (WSO+EMA Branch at 80%)")
+    axes[0].legend(frameon=False, fontsize=7.5, loc="upper left")
+
+    order = ["soap_s42", "soap_s42_wso", "adamw_s42_wso", "adamw_s42", "muon_s42", "shampoo_s42"]
+    for run in order:
+        sft = report["runs"][run]["sft"]
+        axes[1].scatter(
+            sft["final_task_loss"],
+            sft["retention_delta_nats"],
+            color=RUN_COLORS[run],
+            s=75,
+            label=RUN_LABELS[run],
+        )
+    axes[1].set_xlabel("SFT Final Task Loss (nats, lower = faster learning)")
+    axes[1].set_ylabel("Held-out Forgetting ΔL (nats)")
+    axes[1].set_title("(b) 300-Step SFT Plasticity vs. Retention")
+    axes[1].legend(frameon=False, fontsize=7.5, loc="upper right")
+    fig.tight_layout()
+    fig.savefig(out_dir / "fig4_wso_vs_wsd_posttrain.pdf", bbox_inches="tight", dpi=300)
+    plt.close(fig)
+
+
 def make_fig5_correlation(df, eval_wsd: dict, eval_wso: dict, out_dir: Path) -> None:
     fig, ax = plt.subplots(figsize=(5.5, 4.0), dpi=300)
     last = df.iloc[-1]
@@ -133,7 +257,56 @@ def make_fig5_correlation(df, eval_wsd: dict, eval_wso: dict, out_dir: Path) -> 
     ax.barh(y_pos, vals, color=OKABE_ITO[2], alpha=0.85)
     ax.set_yticks(y_pos)
     ax.set_yticklabels(names)
-    ax.set_title("Fig. 5: Summary Spectral & Downstream Diagnostics")
+    ax.set_title("Summary Spectral & Downstream Diagnostics")
+    fig.tight_layout()
+    fig.savefig(out_dir / "fig5_posttrain_diagnostics.pdf", bbox_inches="tight", dpi=300)
+    plt.close(fig)
+
+
+def make_fig5_stage1_within_run(report: dict, out_dir: Path) -> None:
+    fig, axes = plt.subplots(1, 2, figsize=(9.4, 3.6), dpi=300)
+    sb = pd.DataFrame(report["subblock_rows"])
+    order = ["soap_s42", "soap_s42_wso", "muon_s42", "shampoo_s42", "adamw_s42_wso", "adamw_s42"]
+
+    mlp_rtn = sb[(sb["method"] == "int4_rtn") & (sb["btype"] == "mlp")]
+    erank_rhos = [stats.spearmanr(mlp_rtn[mlp_rtn["run"] == r]["erank_in"], mlp_rtn[mlp_rtn["run"] == r]["delta_nats"])[0] for r in order]
+    mmr_rhos = [stats.spearmanr(mlp_rtn[mlp_rtn["run"] == r]["weight_mmr"], mlp_rtn[mlp_rtn["run"] == r]["delta_nats"])[0] for r in order]
+    y = np.arange(len(order))
+    h = 0.36
+    axes[0].barh(y - h / 2, erank_rhos, height=h, color=OKABE_ITO[0], label="MLP erank_in")
+    axes[0].barh(y + h / 2, mmr_rhos, height=h, color=OKABE_ITO[1], label="Weight MMR")
+    axes[0].axvline(0.0, color="gray", lw=1)
+    axes[0].set_yticks(y)
+    axes[0].set_yticklabels([RUN_LABELS[r] for r in order], fontsize=8)
+    axes[0].set_xlabel("Within-Run Layer Spearman rho vs. MLP INT4 RTN")
+    axes[0].set_title("(a) Layerwise MLP Predictors Across Optimizers")
+    axes[0].legend(frameon=False, fontsize=8, loc="lower left")
+
+    regs = report["gate2_regressions"]
+    keys = [
+        ("Attn INT4 GPTQ (OLS)", "subblock_attn_int4_gptq_ols"),
+        ("Attn INT4 RTN (Rank)", "subblock_attn_int4_rtn_rank"),
+        ("Attn INT4 RTN (Run FE)", "subblock_attn_int4_rtn_run_fe_ols"),
+        ("MLP INT4 RTN (OLS)", "subblock_mlp_int4_rtn_ols"),
+        ("MLP INT4 RTN (Rank)", "subblock_mlp_int4_rtn_rank"),
+        ("Pairwise INT4 RTN", "pairwise_int4_rtn_iface_over_baselines"),
+    ]
+    labels = [k[0] for k in keys]
+    r2_base = [regs[k[1]]["r2_base"] for k in keys]
+    d_r2 = [regs[k[1]]["delta_r2"] for k in keys]
+    pvals = [regs[k[1]]["p_value"] for k in keys]
+    y2 = np.arange(len(keys))
+    axes[1].barh(y2, r2_base, color="#BDBDBD", label="Baseline R^2 (Depth+Outliers)")
+    axes[1].barh(y2, d_r2, left=r2_base, color=OKABE_ITO[2], label="Added Curvature ΔR^2")
+    for idx, pv in enumerate(pvals):
+        axes[1].text(r2_base[idx] + d_r2[idx] + 0.015, idx, f"p={pv:.3f}", va="center", fontsize=7.8)
+    axes[1].set_xlim(0.0, 1.0)
+    axes[1].set_yticks(y2)
+    axes[1].set_yticklabels(labels, fontsize=8)
+    axes[1].set_xlabel("Explained Variance R^2")
+    axes[1].set_title("(b) Gate 2 Nested Regression Variance Gain")
+    axes[1].legend(frameon=False, fontsize=7.8, loc="lower right")
+
     fig.tight_layout()
     fig.savefig(out_dir / "fig5_posttrain_diagnostics.pdf", bbox_inches="tight", dpi=300)
     plt.close(fig)
@@ -160,21 +333,70 @@ def write_latex_table(eval_wsd: dict, eval_wso: dict, out_dir: Path) -> None:
     (out_dir / "summary_table.tex").write_text(tex, encoding="utf-8")
 
 
+def write_stage1_latex_table(report: dict, out_dir: Path) -> None:
+    order = ["muon_s42", "adamw_s42", "shampoo_s42", "soap_s42_wso", "adamw_s42_wso", "soap_s42"]
+    lines = [
+        "\\begin{table}[t]",
+        "\\centering",
+        "\\footnotesize",
+        "\\setlength{\\tabcolsep}{3.5pt}",
+        "\\caption{Stage~1 ($124\\text{M}$, $2.5\\text{B}$ tokens) summary at step $38{,}147$ across optimizers and schedules.}",
+        "\\label{tab:stage1_summary}",
+        "\\begin{tabular}{lccccccc}",
+        "\\toprule",
+        "Run & Val & \\texttt{INT4} RTN & $V{\\to}O$ Rot & \\texttt{INT4} GPTQ & \\texttt{FP8} & SFT / $\\Delta_{\\text{ret}}$ & $C^{\\text{VO}}$ \\\\",
+        "\\midrule",
+    ]
+    for r in order:
+        d = report["runs"][r]
+        val_loss = d["summary"].get("last_val_loss", float("nan"))
+        ptq = d["ptq_summary"]
+        rtn = ptq["methods"]["int4_rtn"]["full_delta_nats"]
+        vo = ptq["vo_rotated_int4_rtn_full"]
+        gptq = ptq["methods"]["int4_gptq"]["full_delta_nats"]
+        fp8 = ptq["methods"]["fp8"]["full_delta_nats"]
+        sft_l = d["sft"]["final_task_loss"]
+        sft_r = d["sft"]["retention_delta_nats"]
+        vo_c = d["coupling_summary"].get("mean_vo_coupling", 0.0)
+        lines.append(
+            f"{RUN_LABELS[r]} & ${val_loss:.4f}$ & ${rtn:.4f}$ & ${vo:.4f}$ & ${gptq:.4f}$ & ${fp8:.4f}$ & ${sft_l:.3f} / {sft_r:+.4f}$ & ${vo_c:.4f}$ \\\\"
+        )
+    lines.extend(["\\bottomrule", "\\end{tabular}", "\\end{table}", ""])
+    (out_dir / "summary_table.tex").write_text("\n".join(lines), encoding="utf-8")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--metrics-parquet", required=True)
-    parser.add_argument("--eval-wsd", required=True)
-    parser.add_argument("--eval-wso", required=True)
+    parser.add_argument("--gate2-report", default=None)
+    parser.add_argument("--runs-dir", default=None)
+    parser.add_argument("--metrics-parquet", default=None)
+    parser.add_argument("--eval-wsd", default=None)
+    parser.add_argument("--eval-wso", default=None)
     parser.add_argument("--out-dir", required=True)
     args = parser.parse_args()
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    make_fig1_schematic(out_dir)
+
+    if args.gate2_report is not None:
+        report = json.loads(Path(args.gate2_report).read_text(encoding="utf-8"))
+        runs_dir = Path(args.runs_dir) if args.runs_dir else Path(args.gate2_report).parent
+        make_fig2_stage1_evolution(runs_dir, out_dir)
+        make_fig3_stage1_ptq(report, out_dir)
+        make_fig4_stage1_trajectory_and_sft(report, out_dir)
+        make_fig5_stage1_within_run(report, out_dir)
+        write_stage1_latex_table(report, out_dir)
+        print(f"Generated Stage 1 vector PDFs + summary_table.tex in {out_dir}")
+        return
+
+    if not args.metrics_parquet or not args.eval_wsd or not args.eval_wso:
+        parser.error("Provide --gate2-report or all of --metrics-parquet, --eval-wsd, --eval-wso.")
+
     df = pq.read_table(args.metrics_parquet).to_pandas()
     eval_wsd = json.loads(Path(args.eval_wsd).read_text(encoding="utf-8"))
     eval_wso = json.loads(Path(args.eval_wso).read_text(encoding="utf-8"))
 
-    make_fig1_schematic(out_dir)
     make_fig2_evolution_and_lag(df, out_dir)
     make_fig3_ptq_scatter(eval_wsd, eval_wso, out_dir)
     make_fig4_wso_vs_wsd(eval_wsd, eval_wso, out_dir)

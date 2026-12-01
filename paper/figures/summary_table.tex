@@ -1,0 +1,19 @@
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\caption{Stage~1 ($124\text{M}$, $2.5\text{B}$ tokens) summary at step $38{,}147$ across optimizers and schedules.}
+\label{tab:stage1_summary}
+\begin{tabular}{lccccccc}
+\toprule
+Run & Val & \texttt{INT4} RTN & $V{\to}O$ Rot & \texttt{INT4} GPTQ & \texttt{FP8} & SFT / $\Delta_{\text{ret}}$ & $C^{\text{VO}}$ \\
+\midrule
+Muon (WSD) & $3.0734$ & $0.0369$ & $0.0641$ & $0.0126$ & $0.0038$ & $2.065 / +0.0177$ & $0.0237$ \\
+AdamW (WSD) & $3.0940$ & $0.0079$ & $0.0171$ & $0.0030$ & $0.0022$ & $1.974 / +0.0017$ & $0.1400$ \\
+Shampoo (WSD) & $3.1024$ & $0.0184$ & $0.0280$ & $0.0101$ & $0.0020$ & $2.145 / +0.0040$ & $0.1671$ \\
+SOAP (WSO+EMA) & $3.1205$ & $0.0325$ & $0.0685$ & $0.0104$ & $0.0023$ & $1.764 / +0.0409$ & $0.0326$ \\
+AdamW (WSO+EMA) & $3.1283$ & $0.0096$ & $0.0148$ & $0.0061$ & $0.0018$ & $1.722 / +0.0004$ & $0.1473$ \\
+SOAP (WSD) & $3.1328$ & $0.0606$ & $0.1157$ & $0.0122$ & $0.0057$ & $1.472 / +0.0330$ & $0.0124$ \\
+\bottomrule
+\end{tabular}
+\end{table}

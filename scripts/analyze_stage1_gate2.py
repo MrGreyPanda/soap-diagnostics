@@ -101,15 +101,103 @@ def _agg_subblock_spectra(spectra: dict[str, dict[str, Any]], layer: int, btype:
     }
 
 
+def compute_gate2_regressions(
+    subblock_rows: list[dict[str, Any]],
+    pairwise_rows: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Run pooled, split Attention/MLP, rank, and run-fixed-effects Gate 2 nested OLS F-tests."""
+    regressions: dict[str, Any] = {}
+    sb_df = pd.DataFrame(subblock_rows)
+    pw_df = pd.DataFrame(pairwise_rows)
+
+    attn_geom_cols = ["vo_coupling", "erank_in", "pr_ratio_in", "attn_to_up_unscaled", "qk_unscaled", "r_o_intra_head_energy_frac"]
+    mlp_geom_cols = ["erank_in", "erank_out", "pr_ratio_in", "swiglu_up_to_down", "r_down_off_diag_energy_frac", "ffn_to_next_q_proj_unscaled"]
+    base_cols = ["layer", "weight_mmr", "weight_kurtosis", "weight_frob", "act_mmr", "act_kurtosis"]
+
+    for meth in ("int4_rtn", "int4_gptq", "fp8"):
+        sub = sb_df[sb_df["method"] == meth]
+        if len(sub) >= 20:
+            is_attn = (sub["btype"] == "attn").astype(float).to_numpy()
+            X_base = np.column_stack([is_attn, sub[base_cols].to_numpy()])
+            X_geom = sub[[
+                "erank_in", "erank_out", "vo_coupling", "qk_unscaled",
+                "swiglu_up_to_down", "attn_to_up_unscaled", "ffn_to_next_q_proj_unscaled",
+            ]].to_numpy()
+            regressions[f"subblock_{meth}_all"] = _ols_nested_ftest(sub["delta_nats"].to_numpy(), X_base, X_geom)
+
+        for btype, geom_cols in (("attn", attn_geom_cols), ("mlp", mlp_geom_cols)):
+            sub_b = sb_df[(sb_df["method"] == meth) & (sb_df["btype"] == btype)]
+            if len(sub_b) < 20:
+                continue
+            Xb = sub_b[base_cols].to_numpy()
+            Xg = sub_b[geom_cols].to_numpy()
+            y = sub_b["delta_nats"].to_numpy()
+            y_rank = stats.rankdata(y)
+            regressions[f"subblock_{btype}_{meth}_ols"] = _ols_nested_ftest(y, Xb, Xg)
+            regressions[f"subblock_{btype}_{meth}_rank"] = _ols_nested_ftest(y_rank, Xb, Xg)
+            dummies = pd.get_dummies(sub_b["run"], drop_first=True, dtype=float).to_numpy()
+            if dummies.shape[1] > 0:
+                fe_cols = geom_cols[:4] if btype == "attn" else ["erank_in", "erank_out", "pr_ratio_in", "swiglu_up_to_down", "ffn_to_next_q_proj_unscaled"]
+                regressions[f"subblock_{btype}_{meth}_run_fe_ols"] = _ols_nested_ftest(
+                    y, np.hstack([dummies, Xb]), sub_b[fe_cols].to_numpy()
+                )
+
+        pw_sub = pw_df[pw_df["method"] == meth]
+        if len(pw_sub) >= 20:
+            is_am = (pw_sub["iface_type"] == "attn_to_mlp").astype(float).to_numpy()
+            X_base_pw = np.column_stack([
+                pw_sub["layer"].to_numpy(),
+                is_am,
+                pw_sub["delta_1_nats"].to_numpy(),
+                pw_sub["delta_2_nats"].to_numpy(),
+                pw_sub["max_weight_mmr"].to_numpy(),
+                pw_sub["max_weight_kurtosis"].to_numpy(),
+                pw_sub["mean_weight_frob"].to_numpy(),
+                pw_sub["max_act_mmr"].to_numpy(),
+                pw_sub["max_act_kurtosis"].to_numpy(),
+            ])
+            X_lag = np.column_stack([
+                pw_sub["lag_2_unscaled"].to_numpy(),
+                pw_sub["lag_4_unscaled"].to_numpy(),
+            ])
+            X_iface = np.column_stack([
+                pw_sub["c_iface_unscaled"].to_numpy(),
+                pw_sub["c_iface_rq2_pullback"].to_numpy(),
+            ])
+            regressions[f"pairwise_{meth}_iface_over_baselines"] = _ols_nested_ftest(
+                pw_sub["delta_pair_nats"].to_numpy(), X_base_pw, X_iface
+            )
+            regressions[f"pairwise_{meth}_iface_over_baselines_and_lag"] = _ols_nested_ftest(
+                pw_sub["delta_pair_nats"].to_numpy(), np.hstack([X_base_pw, X_lag]), X_iface
+            )
+    return regressions
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--runs-dir", required=True)
-    parser.add_argument("--config", required=True)
-    parser.add_argument("--data-dir", required=True)
+    parser.add_argument("--runs-dir", default=None)
+    parser.add_argument("--config", default=None)
+    parser.add_argument("--data-dir", default=None)
+    parser.add_argument("--from-report", default=None, help="Recompute regressions offline from an existing report JSON")
     parser.add_argument("--out-json", required=True)
     parser.add_argument("--runs", nargs="*", default=list(RUNS_DEFAULT))
     parser.add_argument("--run-milestone-ptq", action="store_true")
     args = parser.parse_args()
+
+    if args.from_report is not None:
+        payload = json.loads(Path(args.from_report).read_text(encoding="utf-8"))
+        payload["gate2_regressions"] = compute_gate2_regressions(
+            payload["subblock_rows"], payload["pairwise_rows"]
+        )
+        out_path = Path(args.out_json)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        print("Updated Gate 2 regressions in", out_path)
+        print("GATE2_REGRESSIONS:", json.dumps(payload["gate2_regressions"], indent=2))
+        return
+
+    if not args.runs_dir or not args.config or not args.data_dir:
+        parser.error("--runs-dir, --config, and --data-dir are required unless --from-report is passed.")
 
     with open(args.config, "r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
@@ -281,63 +369,7 @@ def main() -> None:
                     "max_act_kurtosis": max(b_in["act_kurtosis"], b_out["act_kurtosis"]),
                 })
 
-    # Compute Gate 2 OLS regressions
-    regressions: dict[str, Any] = {}
-    sb_df = pd.DataFrame(subblock_rows)
-    pw_df = pd.DataFrame(pairwise_rows)
-
-    for meth in ("int4_rtn", "int4_gptq", "fp8"):
-        sub = sb_df[sb_df["method"] == meth]
-        if len(sub) >= 20:
-            is_attn = (sub["btype"] == "attn").astype(float).to_numpy()
-            X_base = np.column_stack([
-                sub["layer"].to_numpy(),
-                is_attn,
-                sub["weight_mmr"].to_numpy(),
-                sub["weight_kurtosis"].to_numpy(),
-                sub["weight_frob"].to_numpy(),
-                sub["act_mmr"].to_numpy(),
-                sub["act_kurtosis"].to_numpy(),
-            ])
-            X_geom = np.column_stack([
-                sub["erank_in"].to_numpy(),
-                sub["erank_out"].to_numpy(),
-                sub["vo_coupling"].to_numpy(),
-                sub["qk_unscaled"].to_numpy(),
-                sub["swiglu_up_to_down"].to_numpy(),
-                sub["attn_to_up_unscaled"].to_numpy(),
-                sub["ffn_to_next_q_proj_unscaled"].to_numpy(),
-            ])
-            regressions[f"subblock_{meth}_all"] = _ols_nested_ftest(sub["delta_nats"].to_numpy(), X_base, X_geom)
-
-        pw_sub = pw_df[pw_df["method"] == meth]
-        if len(pw_sub) >= 20:
-            is_am = (pw_sub["iface_type"] == "attn_to_mlp").astype(float).to_numpy()
-            X_base_pw = np.column_stack([
-                pw_sub["layer"].to_numpy(),
-                is_am,
-                pw_sub["delta_1_nats"].to_numpy(),
-                pw_sub["delta_2_nats"].to_numpy(),
-                pw_sub["max_weight_mmr"].to_numpy(),
-                pw_sub["max_weight_kurtosis"].to_numpy(),
-                pw_sub["mean_weight_frob"].to_numpy(),
-                pw_sub["max_act_mmr"].to_numpy(),
-                pw_sub["max_act_kurtosis"].to_numpy(),
-            ])
-            X_lag = np.column_stack([
-                pw_sub["lag_2_unscaled"].to_numpy(),
-                pw_sub["lag_4_unscaled"].to_numpy(),
-            ])
-            X_iface = np.column_stack([
-                pw_sub["c_iface_unscaled"].to_numpy(),
-                pw_sub["c_iface_rq2_pullback"].to_numpy(),
-            ])
-            regressions[f"pairwise_{meth}_iface_over_baselines"] = _ols_nested_ftest(
-                pw_sub["delta_pair_nats"].to_numpy(), X_base_pw, X_iface
-            )
-            regressions[f"pairwise_{meth}_iface_over_baselines_and_lag"] = _ols_nested_ftest(
-                pw_sub["delta_pair_nats"].to_numpy(), np.hstack([X_base_pw, X_lag]), X_iface
-            )
+    regressions = compute_gate2_regressions(subblock_rows, pairwise_rows)
 
     payload = {
         "runs": run_summaries,
