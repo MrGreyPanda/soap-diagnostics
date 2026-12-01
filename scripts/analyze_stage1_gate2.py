@@ -164,8 +164,15 @@ def main() -> None:
         if args.run_milestone_ptq:
             for mp in sorted((run_dir / "milestones").glob("model_step_*.pt"), key=lambda p: int(re.search(r"(\d+)", p.stem).group(1))):
                 step_num = int(re.search(r"(\d+)", mp.stem).group(1))
+                if step_num == 38147:
+                    milestone_ptq.append({
+                        "step": 38147,
+                        "base_loss_nats": eval_data["ptq"]["base_loss_nats"],
+                        **{f"{meth}_{metric}": eval_data["ptq"]["methods"][meth][metric] for meth in ("int4_rtn", "int4_gptq", "fp8") for metric in ("full_delta_nats", "attn_delta_nats", "mlp_delta_nats")},
+                    })
+                    continue
                 model.load_state_dict(torch.load(mp, map_location=device, weights_only=True))
-                ptq_m = run_ptq_evaluation(model, calib_batches, probe_batches, methods=("int4_rtn", "int4_gptq", "fp8"), summary_only=True)
+                ptq_m = run_ptq_evaluation(model, calib_batches, probe_batches, methods=("int4_rtn", "fp8"), summary_only=True)
                 milestone_ptq.append({
                     "step": step_num,
                     "base_loss_nats": ptq_m["base_loss_nats"],
@@ -249,7 +256,7 @@ def main() -> None:
                     c_iface_raw = float(cl.get("ffn_to_next_q_proj_raw", 0.0))
                     c_iface_pb = float(cl.get("ffn_to_next_q_proj_rq2_pullback", 0.0))
                     b_in = _agg_subblock_baselines(layer_baselines, layer, "mlp")
-                    b_out = _agg_subblock_baselines(layer + 1, "attn")
+                    b_out = _agg_subblock_baselines(layer_baselines, layer + 1, "attn")
                 else:
                     continue
                 pairwise_rows.append({
